@@ -52,6 +52,20 @@
   var timeline = gsap.timeline({ paused: true });
   var builders = [];
   var draws = [];
+  // The film time each tween starts at, in order (#84). A tween takes its start value the first time
+  // it is drawn, so one that starts while another still moves the same value would start from
+  // wherever the page first landed after its start. build draws on several pages that each skip
+  // frames, differently on every build, so seek stops at every start it passes.
+  var starts = [];
+
+  function tweenStarts(tl, at, scale) {
+    return tl.getChildren(false, true, true).flatMap(function (c) {
+      var s = at + c.startTime() / scale;
+      // A timeline added to the film's: its tweens start at their own times. A staggered tween
+      // takes the start values of all its targets at once, when it starts.
+      return [s].concat(c.getChildren ? tweenStarts(c, s, scale * c.timeScale()) : []);
+    });
+  }
 
   function el(x) {
     var e = typeof x === "string" ? document.querySelector(x) : x;
@@ -582,6 +596,9 @@
       builders.forEach(function (fn) {
         fn(timeline);
       });
+      starts = tweenStarts(timeline, 0, 1).sort(function (a, b) {
+        return a - b;
+      });
       window.__film.seek(0);
       return {
         duration: T.total,
@@ -602,6 +619,10 @@
       // suppressEvents=false so onUpdate callbacks (count-ups) run on every seek. GSAP renders
       // nothing when the playhead is already at t, and a new timeline sits at 0 s: without the forced
       // render, what the film sets at 0 s is missing from the first frame of a fresh page.
+      var from = timeline.totalTime();
+      starts.forEach(function (s) {
+        if (s > from && s < t) timeline.seek(s, false);
+      });
       if (timeline.totalTime() === t) timeline.render(t, false, true);
       else timeline.seek(t, false);
       draws.forEach(function (fn) {
