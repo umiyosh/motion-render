@@ -80,6 +80,25 @@ describe("a stalled ffmpeg", () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
+  // A build stopped once on an ffmpeg that took no pictures for a minute, and the error could not
+  // say what ffmpeg was waiting on (#117)
+  it.runIf(process.platform === "darwin")(
+    "says where a stalled ffmpeg was waiting",
+    async () => {
+      vi.stubEnv("FFMPEG_PATH", stuckFfmpeg());
+      const big = Buffer.alloc(4 << 20, 7);
+      await expect(
+        measureSyncPictures(
+          { draw: () => Promise.resolve(big), fps: 60, ahead: 2, ffmpegMs: 500 },
+          TIMING,
+          { lead: 0.25 },
+          KICKS
+        )
+      ).rejects.toThrow(/did not finish in 0\.5s; ffmpeg was waiting in __semwait_signal \d+/);
+    },
+    30_000
+  );
+
   it("fails a run of ffmpeg to the end (the sheet, decoding) instead of waiting forever", () => {
     vi.stubEnv("FFMPEG_PATH", stuckFfmpeg());
     expect(() => ffmpegSync(["-i", "x"], "tile the sheet", { ms: 300 })).toThrow(
