@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { passedUnchanged, recordPass } from "./layoutcache.ts";
 import { openFilm, checkFilmDir, isHtmlFilm, capturePages, type Film } from "./render.ts";
 import { inOrder } from "./inorder.ts";
+import { makeOutput } from "./output.ts";
 import { checkLayout, formatIssue } from "./layout.ts";
 import { repeatIssues } from "./repeat.ts";
 import { writeKit, writeKitTiming } from "./kit.ts";
@@ -22,6 +23,7 @@ import {
   encodeArgs,
   pictureTime,
   exited,
+  stopStuck,
   ffmpegSync,
   FFMPEG_MS,
   type Finish,
@@ -263,7 +265,7 @@ async function encode(
   const count = Math.round(film.meta.duration * fps);
   const args = encodeArgs(fps, audio, out, blur, finish);
   const ff = spawn(findFfmpeg(), args, { stdio: ["pipe", "inherit", "inherit"] });
-  const kill = () => ff.kill("SIGKILL");
+  const stuck = () => stopStuck(ff);
   const exit = exited(ff);
   ff.stdin.on("error", () => {}); // EPIPE when ffmpeg dies early; its exit code reports the cause.
   const pictures = count * blur;
@@ -274,7 +276,7 @@ async function encode(
       film.frame(at(p), Math.floor(p / blur) / fps)
     )) {
       if (!ff.stdin.write(png))
-        await limit(once(ff.stdin, "drain"), FRAME_MS, `ffmpeg taking picture ${i}`, kill);
+        await limit(once(ff.stdin, "drain"), FRAME_MS, `ffmpeg taking picture ${i}`, stuck);
       if (i % Math.max(1, Math.round(pictures / 10)) === 0)
         console.error(`frames: ${Math.floor(i / blur)}/${count}`);
       i++;
@@ -282,7 +284,7 @@ async function encode(
   } finally {
     ff.stdin.end();
   }
-  const code = await limit(exit, FFMPEG_MS, "ffmpeg finishing the MP4", kill);
+  const code = await limit(exit, FFMPEG_MS, "ffmpeg finishing the MP4", stuck);
   if (code !== 0) throw new Error(`ffmpeg exited with code ${code}`);
   return count;
 }
@@ -331,6 +333,7 @@ async function build(work: string, out: string, fpsArg: number): Promise<void> {
   checkFilmDir(filmDir);
   if (isHtmlFilm(filmDir)) writeKitTiming(work);
   await checkBeforeCapture(filmDir);
+  await makeOutput(out);
 
   const finish = buildFinish(script, timing, fps);
   const film = await openFilm(filmDir, { pages: capturePages() });
@@ -349,7 +352,6 @@ async function build(work: string, out: string, fpsArg: number): Promise<void> {
       { scenes, total: film.meta.duration, sfx, ...(score ? { score } : {}) },
       audio
     );
-    mkdirSync(dirname(out), { recursive: true });
     const count = await encode(film, fps, audio, out, { blur: script.motionBlur, finish });
     for (const w of await film.warnings()) console.error("runner", w);
     const extra = sfx.length ? ` + ${sfx.length} sound effects` : "";

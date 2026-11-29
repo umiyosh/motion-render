@@ -1,6 +1,7 @@
 // ナレーション（Gemini TTS）と BGM（Lyria）を作り、ffmpeg で 1 本の音声に合成する。
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { basename, join, dirname } from "node:path";
+import { tmpdir } from "node:os";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { errorMessage, field, readJson } from "./json.ts";
@@ -110,9 +111,34 @@ export function exited(ff: ChildProcess): Promise<number | null> {
   });
 }
 
+// Kills an ffmpeg that ran past its limit. On macOS it first takes a second of samples of where its
+// threads wait ("read 884" waits for input, "write" for the output's disk), so the error can say why
+// it stopped (#117). Returns that, or null where it cannot be seen.
+export function stopStuck(ff: ChildProcess): string | null {
+  const waits = ff.pid === undefined ? null : waitsOf(ff.pid);
+  ff.kill("SIGKILL");
+  return waits;
+}
+
+function waitsOf(pid: number): string | null {
+  if (process.platform !== "darwin") return null;
+  const file = join(tmpdir(), `motion-render-ffmpeg-${pid}.txt`);
+  const r = spawnSync("sample", [String(pid), "1", "-mayDie", "-file", file], {
+    stdio: "ignore",
+    timeout: 30_000,
+  });
+  if (r.status !== 0 || !existsSync(file)) return null;
+  // the report's "Sort by top of stack" lines: "    read  (in libsystem_kernel.dylib)    884"
+  const tops = (readFileSync(file, "utf8").split("Sort by top of stack")[1] ?? "")
+    .split("\n\n")[0]!
+    .split("\n")
+    .flatMap((l) => /^\s+(\S+)\s+\(in .+\)\s+(\d+)$/.exec(l)?.slice(1, 3).join(" ") ?? []);
+  return tops.length ? `ffmpeg was waiting in ${tops.join(", ")} (report: ${file})` : null;
+}
+
 // Waits for ffmpeg to exit, killing it if it runs past ms.
 function finish(ff: ChildProcess, what: string, ms: number): Promise<number | null> {
-  return limit(exited(ff), ms, what, () => ff.kill("SIGKILL"));
+  return limit(exited(ff), ms, what, () => stopStuck(ff));
 }
 
 export async function runFfmpeg(args: string[], ms = FFMPEG_MS): Promise<void> {
