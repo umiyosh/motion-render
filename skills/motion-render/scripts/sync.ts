@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { inOrder } from "./inorder.ts";
-import { findFfmpeg, exited, FFMPEG_MS } from "./audio.ts";
+import { findFfmpeg, exited, stopStuck, FFMPEG_MS } from "./audio.ts";
 import { limit } from "./limit.ts";
 import { clock, type Script, type Timing } from "./work.ts";
 import type { Hit } from "./hits.ts";
@@ -81,9 +81,7 @@ async function motionOf(mp4: string): Promise<Motion> {
       rest = rest.subarray(size);
     }
   });
-  const code = await limit(exited(ff), FFMPEG_MS, `ffmpeg reading ${mp4}`, () =>
-    ff.kill("SIGKILL")
-  );
+  const code = await limit(exited(ff), FFMPEG_MS, `ffmpeg reading ${mp4}`, () => stopStuck(ff));
   if (code !== 0) throw new Error(`ffmpeg could not read ${mp4}`);
   return {
     frames: out.length,
@@ -378,12 +376,13 @@ async function motionOfPictures(
   });
   const exit = exited(ff);
   const kill = () => ff.kill("SIGKILL");
+  const stuck = () => stopStuck(ff);
   ff.stdin.on("error", () => {}); // EPIPE when ffmpeg dies early; its exit code reports the cause.
   try {
     let i = 0;
     for await (const png of inOrder(need.length, ahead, (k) => draw(need[k]!))) {
       if (!ff.stdin.write(png))
-        await limit(once(ff.stdin, "drain"), ffmpegMs, `ffmpeg taking picture ${i}`, kill);
+        await limit(once(ff.stdin, "drain"), ffmpegMs, `ffmpeg taking picture ${i}`, stuck);
       i++;
     }
   } catch (e) {
@@ -392,7 +391,7 @@ async function motionOfPictures(
   } finally {
     ff.stdin.end();
   }
-  const code = await limit(exit, ffmpegMs, "ffmpeg reading the preview's pictures", kill);
+  const code = await limit(exit, ffmpegMs, "ffmpeg reading the preview's pictures", stuck);
   if (code !== 0) throw new Error("ffmpeg could not read the preview's pictures");
   const at = new Map(need.map((f, i) => [f, gray[i]!]));
   const change = new Map(

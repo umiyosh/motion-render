@@ -22,6 +22,7 @@ import {
   encodeArgs,
   pictureTime,
   exited,
+  stopStuck,
   ffmpegSync,
   FFMPEG_MS,
   type Finish,
@@ -263,7 +264,7 @@ async function encode(
   const count = Math.round(film.meta.duration * fps);
   const args = encodeArgs(fps, audio, out, blur, finish);
   const ff = spawn(findFfmpeg(), args, { stdio: ["pipe", "inherit", "inherit"] });
-  const kill = () => ff.kill("SIGKILL");
+  const stuck = () => stopStuck(ff);
   const exit = exited(ff);
   ff.stdin.on("error", () => {}); // EPIPE when ffmpeg dies early; its exit code reports the cause.
   const pictures = count * blur;
@@ -274,7 +275,7 @@ async function encode(
       film.frame(at(p), Math.floor(p / blur) / fps)
     )) {
       if (!ff.stdin.write(png))
-        await limit(once(ff.stdin, "drain"), FRAME_MS, `ffmpeg taking picture ${i}`, kill);
+        await limit(once(ff.stdin, "drain"), FRAME_MS, `ffmpeg taking picture ${i}`, stuck);
       if (i % Math.max(1, Math.round(pictures / 10)) === 0)
         console.error(`frames: ${Math.floor(i / blur)}/${count}`);
       i++;
@@ -282,7 +283,7 @@ async function encode(
   } finally {
     ff.stdin.end();
   }
-  const code = await limit(exit, FFMPEG_MS, "ffmpeg finishing the MP4", kill);
+  const code = await limit(exit, FFMPEG_MS, "ffmpeg finishing the MP4", stuck);
   if (code !== 0) throw new Error(`ffmpeg exited with code ${code}`);
   return count;
 }
