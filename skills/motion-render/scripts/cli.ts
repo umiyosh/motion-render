@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { passedUnchanged, recordPass } from "./layoutcache.ts";
 import { openFilm, checkFilmDir, isHtmlFilm, capturePages, type Film } from "./render.ts";
 import { inOrder } from "./inorder.ts";
+import { makeOutput } from "./output.ts";
 import { checkLayout, formatIssue } from "./layout.ts";
 import { repeatIssues } from "./repeat.ts";
 import { writeKit, writeKitTiming } from "./kit.ts";
@@ -332,6 +333,7 @@ async function build(work: string, out: string, fpsArg: number): Promise<void> {
   checkFilmDir(filmDir);
   if (isHtmlFilm(filmDir)) writeKitTiming(work);
   await checkBeforeCapture(filmDir);
+  await makeOutput(out);
 
   const finish = buildFinish(script, timing, fps);
   const film = await openFilm(filmDir, { pages: capturePages() });
@@ -350,7 +352,6 @@ async function build(work: string, out: string, fpsArg: number): Promise<void> {
       { scenes, total: film.meta.duration, sfx, ...(score ? { score } : {}) },
       audio
     );
-    mkdirSync(dirname(out), { recursive: true });
     const count = await encode(film, fps, audio, out, { blur: script.motionBlur, finish });
     for (const w of await film.warnings()) console.error("runner", w);
     const extra = sfx.length ? ` + ${sfx.length} sound effects` : "";
