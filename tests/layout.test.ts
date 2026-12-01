@@ -109,6 +109,22 @@ describe("findLayoutIssues", () => {
     ]);
   });
 
+  it("times text on screen against the size it settles at, not a size it lands through", () => {
+    // Samples every 0.1 s: empty at 0, then the text from 0.1 s with these sizes, then gone.
+    const shown = (sizes: number[]): LayoutSample[] =>
+      [
+        [],
+        ...sizes.map((px) => [box(1, [0, 0, 200, 40], { text: { px, contrast: 7, chars: 2 } })]),
+        [],
+      ].map((boxes, i) => ({ t: i / 10, boxes }));
+    // A 30px line that slams down from 78px: on screen for 1 s, never big once it has landed.
+    expect(findLayoutIssues(shown([78, 60, 42, 30, 30, 30, 30, 30, 30, 30]))).toEqual([]);
+    // A word that slams down to 60px and is gone 0.5 s later is still too brief to read.
+    expect(findLayoutIssues(shown([156, 120, 84, 60, 60])).map(formatIssue)).toEqual([
+      "0.1-0.6s: #b1 is on screen for 0.5s, needs 2.0s (big text stays 2 s, and 1 s per 4 characters)",
+    ]);
+  });
+
   it("skips boxes marked data-layout-ok", () => {
     const boxes = [box(1, [0, 0, 100, 50]), box(2, [80, 10, 100, 50], { ok: true })];
     expect(findLayoutIssues(held(boxes))).toEqual([]);

@@ -9,7 +9,11 @@ import { loadScript, writeTiming } from "../skills/motion-render/scripts/work.ts
 import { pageWords } from "../skills/motion-render/scripts/words.ts";
 import { writeKit } from "../skills/motion-render/scripts/kit.ts";
 import { openFilm, type Film } from "../skills/motion-render/scripts/render.ts";
-import type { LayoutBox } from "../skills/motion-render/scripts/layout.ts";
+import {
+  checkLayout,
+  formatIssue,
+  type LayoutBox,
+} from "../skills/motion-render/scripts/layout.ts";
 import { findFfmpeg } from "../skills/motion-render/scripts/audio.ts";
 import { pcmWav, spoken, workDir } from "./helpers.ts";
 
@@ -131,7 +135,9 @@ describe("film.say", () => {
       const { dir, at } = film(`film.say(tl, "#t", "intro", "動く", { how: "${how}" });`);
       await withFilm(dir, async (f) => {
         expect(await drawn(f, at - FRAME)).toBe(0);
-        expect(await drawn(f, at + FRAME)).toBeGreaterThan(0);
+        // A wipe eases in: its edge uncovers the first pixels of the word about 0.1 s in (#82).
+        const shown = how === "wipe" ? 6 * FRAME : FRAME;
+        expect(await drawn(f, at + shown)).toBeGreaterThan(0);
         const settled = (await boxes(f, at + 1)).filter((b) =>
           b.label.startsWith("span.type-char")
         );
@@ -193,6 +199,16 @@ describe("film.say", () => {
       await passesCheck(
         film(`film.say(tl, "#t", "intro", "動く", { how: "${how}", cursor: true });`).dir
       );
+  });
+
+  it("judges a 30px line that slams in by the size it lands at, not the size it passes through", async () => {
+    const { dir } = film(
+      `document.querySelector("#t").style.fontSize = "30px";
+      film.say(tl, "#t", "intro", "動く", { how: "slam" });`
+    );
+    await withFilm(dir, async (f) => {
+      expect((await checkLayout(f))?.map(formatIssue)).toEqual([]);
+    });
   });
 
   it("refuses an unknown way, and a word the narration does not say", async () => {
