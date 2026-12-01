@@ -173,7 +173,14 @@ interface Run {
   label: string;
   chars: number;
   edge: boolean; // started where the samples start: its true length is unknown
+  px: number; // its size in the last sample
+  top: number; // the largest size it was drawn at
+  settled: number; // the largest size it held for two samples in a row; 0 if it never held still
 }
+
+// Whether a run of text is big. Text that lands from large (a slam) passes through big sizes for a
+// moment; it is read at the size it settles at (#82). Text that never settles is read at its largest.
+const big = (r: Run): boolean => (r.settled || r.top) >= LARGE_PX;
 
 // Text that stays until its scene is about to end is read with that scene's narration; what is
 // judged is text taken away while its scene goes on. 0.5 s: film.caption leaves 0.45 s before the end.
@@ -190,7 +197,7 @@ function lastsItsScene(from: number, to: number, scenes: SceneSpan[]): boolean {
 function briefIssue(r: Run, to: number, step: number, scenes: SceneSpan[]): LayoutIssue[] {
   const secs = r.n * step,
     need = Math.max(READ_MIN, r.chars / READ_CHARS);
-  if (r.edge || secs + 1e-6 >= need || lastsItsScene(r.from, to, scenes)) return [];
+  if (!big(r) || r.edge || secs + 1e-6 >= need || lastsItsScene(r.from, to, scenes)) return [];
   return [
     {
       kind: "brief",
@@ -201,9 +208,9 @@ function briefIssue(r: Run, to: number, step: number, scenes: SceneSpan[]): Layo
   ];
 }
 
-// Runs of samples in which each big text box is on screen. A run that touches the first or the last
-// sample of a stretch of samples (the film's ends, or the edges of the scenes being checked) is
-// not judged, since it may go on outside them.
+// Runs of samples in which each text box is on screen, judged when big. A run that touches the
+// first or the last sample of a stretch of samples (the film's ends, or the edges of the scenes
+// being checked) is not judged, since it may go on outside them.
 function briefTexts(samples: LayoutSample[], scenes: SceneSpan[]): LayoutIssue[] {
   const step = samples.length > 1 ? samples[1]!.t - samples[0]!.t : 0.1;
   const open = new Map<number, Run>();
@@ -213,11 +220,18 @@ function briefTexts(samples: LayoutSample[], scenes: SceneSpan[]): LayoutIssue[]
     if (edge) open.clear();
     const here = new Set<number>();
     for (const b of s.boxes) {
-      if (!b.text || b.text.px < LARGE_PX || !b.text.chars) continue;
+      if (!b.text?.chars) continue;
+      const { px, chars } = b.text;
       here.add(b.key);
       const r = open.get(b.key);
-      if (r) r.n++;
-      else open.set(b.key, { from: s.t, n: 1, label: b.label, chars: b.text.chars, edge });
+      if (!r) {
+        open.set(b.key, { from: s.t, n: 1, label: b.label, chars, edge, px, top: px, settled: 0 });
+        continue;
+      }
+      r.n++;
+      if (Math.abs(px - r.px) <= MOVED) r.settled = Math.max(r.settled, px);
+      r.px = px;
+      r.top = Math.max(r.top, px);
     }
     for (const [k, r] of open)
       if (!here.has(k)) {

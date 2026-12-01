@@ -135,7 +135,9 @@ describe("film.say", () => {
       const { dir, at } = film(`film.say(tl, "#t", "intro", "動く", { how: "${how}" });`);
       await withFilm(dir, async (f) => {
         expect(await drawn(f, at - FRAME)).toBe(0);
-        expect(await drawn(f, at + FRAME)).toBeGreaterThan(0);
+        // A wipe eases in: its edge uncovers the first pixels of the word about 0.1 s in (#82).
+        const shown = how === "wipe" ? 6 * FRAME : FRAME;
+        expect(await drawn(f, at + shown)).toBeGreaterThan(0);
         const settled = (await boxes(f, at + 1)).filter((b) =>
           b.label.startsWith("span.type-char")
         );
