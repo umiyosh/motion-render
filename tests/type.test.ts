@@ -9,7 +9,11 @@ import { loadScript, writeTiming } from "../skills/motion-render/scripts/work.ts
 import { pageWords } from "../skills/motion-render/scripts/words.ts";
 import { writeKit } from "../skills/motion-render/scripts/kit.ts";
 import { openFilm, type Film } from "../skills/motion-render/scripts/render.ts";
-import type { LayoutBox } from "../skills/motion-render/scripts/layout.ts";
+import {
+  checkLayout,
+  formatIssue,
+  type LayoutBox,
+} from "../skills/motion-render/scripts/layout.ts";
 import { findFfmpeg } from "../skills/motion-render/scripts/audio.ts";
 import { pcmWav, spoken, workDir } from "./helpers.ts";
 
@@ -193,6 +197,16 @@ describe("film.say", () => {
       await passesCheck(
         film(`film.say(tl, "#t", "intro", "動く", { how: "${how}", cursor: true });`).dir
       );
+  });
+
+  it("judges a 30px line that slams in by the size it lands at, not the size it passes through", async () => {
+    const { dir } = film(
+      `document.querySelector("#t").style.fontSize = "30px";
+      film.say(tl, "#t", "intro", "動く", { how: "slam" });`
+    );
+    await withFilm(dir, async (f) => {
+      expect((await checkLayout(f))?.map(formatIssue)).toEqual([]);
+    });
   });
 
   it("refuses an unknown way, and a word the narration does not say", async () => {

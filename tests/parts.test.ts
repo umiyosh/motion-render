@@ -62,6 +62,38 @@ const PARTS_PAGE = `<!doctype html>
 </script>
 </body></html>`;
 
+// Two cards and two chips sent to them with film.spot: one stops across the right border of
+// #bucket, the other inside #home (#82).
+const CHIP_PAGE = `<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<link rel="stylesheet" href="kit/fonts.css"><link rel="stylesheet" href="kit/base.css">
+<link rel="stylesheet" href="kit/styles.css"><link rel="stylesheet" href="kit/parts.css">
+<script src="kit/gsap.min.js"></script><script src="kit/timing.js"></script><script src="kit/player.js"></script>
+<style>
+  :root { --ground: #0b1622; --panel: #12233a; --line: #2a4466; --ink: #e9f0f7; --muted: #8aa0b8; --accent: #3ed6c4; }
+  body { background: var(--ground); color: var(--ink); }
+  .card { position: absolute; width: 440px; height: 260px; }
+  #bucket { left: 300px; top: 200px; }
+  #home { left: 1100px; top: 200px; }
+  .chip { position: absolute; left: 300px; top: 800px; padding: 8px 20px; border: 3px solid var(--accent); border-radius: 30px; font-size: 32px; }
+</style></head>
+<body><div id="root">
+  <section class="scene" id="steps">
+    <div id="bucket" class="card layer-card"><span class="card-title">バケツ</span></div>
+    <div id="home" class="card layer-card"><span class="card-title">置き場</span></div>
+    <div id="across" class="chip layer-chip">トークン</div>
+    <div id="inside" class="chip layer-chip">鍵</div>
+  </section>
+  <section class="scene" id="lanes"></section>
+</div>
+<script>
+  film.build(function (tl) {
+    tl.to("#across", { ...film.spot("#across", "#bucket", 220, 40), duration: 0.3 }, film.at("steps", 0.2));
+    tl.to("#inside", { ...film.spot("#inside", "#home", 0, 40), duration: 0.3 }, film.at("steps", 0.2));
+  });
+</script>
+</body></html>`;
+
 function partsFilm(html = PARTS_PAGE): string {
   const work = tempDir("mr-parts-");
   writeFileSync(join(work, "timing.json"), JSON.stringify(TIMING));
@@ -97,6 +129,17 @@ describe("kit parts", () => {
       expect(tick.x + tick.w / 2).toBeCloseTo(400 + 60 + 0.4 * 880, 0);
       expect(mark.x + mark.w / 2).toBeCloseTo(tick.x + tick.w / 2, 0);
       expect(await film.warnings()).toEqual([]);
+    } finally {
+      await film.close();
+    }
+  });
+
+  it("reports a chip that stops across a card's border, and not one that stops inside a card", async () => {
+    const film = await openFilm(partsFilm(CHIP_PAGE));
+    try {
+      expect((await checkLayout(film))?.map(formatIssue)).toEqual([
+        `0.6-1.9s: #bucket "バケツ" and #across "トークン" partly overlap`,
+      ]);
     } finally {
       await film.close();
     }
