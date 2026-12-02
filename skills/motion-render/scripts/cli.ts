@@ -81,17 +81,17 @@ const USAGE = `usage (one work dir per video; see SKILL.md for its layout):
   motion-render kit <work>                Set up <work>/film for an html film: player, fonts, GSAP and
                                           the scene times from timing.json (write film/index.html after).
   motion-render check <filmDir> [<scene file>...]
-                                          Check an html film's layout every 0.1s: overlaps, things
+                                          Check a film's layout every 0.1s: overlaps, things
                                           sticking out of their box or the frame, things hidden under others,
-                                          and text too small or too faint to read. With scene files
-                                          (names in <filmDir>/scenes), only those are put in and checked.
+                                          and text too small or too faint to read. With scene files (html
+                                          films; names in <filmDir>/scenes), only those are put in and checked.
   motion-render stills <filmDir> <outDir> <t1,t2,...>
                                           Write PNG stills at the given seconds (and run check).
   motion-render preview <work> [out.png]  Before building: run check, draw the contact sheet and, for a
                                           beat-synced film, the sync report, from only the frames they
                                           read (no MP4). Default sheet: <work>/sheet.png.
   motion-render build <work> [out.mp4]    Mix narration + BGM + sound effects and render <work>/film to MP4.
-                                          Stops if check finds a layout issue in an html film.
+                                          Stops if check finds a layout issue.
                                           Without out.mp4: $MOTION_RENDER_OUT_DIR or the current dir, <work name>.mp4.
   motion-render times <work>              Show how long each step of this video took, as a table
                                           (commands from <work>/steps.jsonl, and Claude's work between them).
@@ -118,13 +118,13 @@ function runPrepare(storeDir: string, filmDir: string): void {
   console.log(`modules: ${modules.join(", ")}`);
 }
 
-// Prints the layout issues and returns how many there are (0 for a Motion film, which is not checked).
-// After the layout check, frames are compared with a new page to catch frames that change after
-// seeking back (repeat.ts).
+// Prints the layout issues and returns how many there are. After the layout check of an html film,
+// frames are compared with a new page to catch frames that change after seeking back (repeat.ts):
+// a GSAP mistake of the html kit, which the Motion player does not use.
 async function reportLayout(film: Film, dir: string, scenes: string[] = []): Promise<number> {
   const layout = await checkLayout(film);
-  if (!layout) return 0;
-  const issues = [...layout, ...(await repeatIssues(film, dir, scenes))];
+  const repeat = isHtmlFilm(dir) ? await repeatIssues(film, dir, scenes) : [];
+  const issues = [...layout, ...repeat];
   for (const i of issues) console.error(`layout: ${formatIssue(i)}`);
   console.error(issues.length ? `layout: ${issues.length} issues` : "layout: ok");
   return issues.length;
@@ -177,8 +177,6 @@ async function stills(filmDir: string, outDir: string, list: string): Promise<vo
 }
 
 async function check(filmDir: string, scenes: string[]): Promise<void> {
-  if (!isHtmlFilm(filmDir))
-    throw new Error("check works on html films only (Motion films draw in their own player)");
   // A whole film that passed and has not changed since is not checked again; scene files are.
   const since = scenes.length ? null : passedUnchanged(filmDir);
   if (since) {
@@ -289,10 +287,9 @@ async function encode(
   return count;
 }
 
-// The layout check (and the repeat check) of an html film, on pages of its own: they seek back and
-// forth, and frames are captured on new pages that only go forward, as a viewer's player does.
+// The layout check (and the repeat check) of a film, on pages of its own: they seek back and forth,
+// and frames are captured on new pages that only go forward, as a viewer's player does.
 async function checkBeforeCapture(filmDir: string): Promise<void> {
-  if (!isHtmlFilm(filmDir)) return;
   const since = passedUnchanged(filmDir);
   if (since) {
     console.error(`layout: ok (unchanged since ${since})`);
@@ -300,10 +297,10 @@ async function checkBeforeCapture(filmDir: string): Promise<void> {
   }
   const film = await openFilm(filmDir, { pages: capturePages() });
   try {
-    if (await reportLayout(film, filmDir))
-      throw new Error(
-        `fix the layout issues above in ${join(filmDir, "index.html")}, then build again`
-      );
+    if (await reportLayout(film, filmDir)) {
+      const where = isHtmlFilm(filmDir) ? join(filmDir, "index.html") : "the Motion film's scenes";
+      throw new Error(`fix the layout issues above in ${where}, then build again`);
+    }
   } finally {
     await film.close();
   }

@@ -206,7 +206,10 @@ Claude Motion で作る映像では、タイトルの場面に手で小さく入
    1. `Artifact` の `read` で `paths: ["index.html", "artifact-type/app.js", "artifact-type/app.css"]`、`out_dir: <work>/film`
    2. `ArtifactData` の `list`（`collection: "modules"`）と `get`（`film`/`script`）を `out_dir: <work>/store` で保存
    3. `motion-render prepare <work>/store <work>/film`
-   4. `motion-render stills` で全場面を見てから `motion-render build <work>`
+   4. `motion-render check <work>/film` を `layout ok` まで直す（出力の読み方は html-film.md の「確認」の最初の表）。
+      直すのは Motion の場面で、直したら 2・3 で取り直してから `check` をやり直す。意図した重なりは、html の映像と同じく
+      その要素に `data-layout-ok` を付ける
+   5. `motion-render stills` で全場面を見てから `motion-render build <work>`
 
 `build` はナレーションを動画の実際の場面の開始時刻に置き、場面に収まらないナレーションがあれば警告を出す。
 警告が出たら、原稿を削るか `speed` を上げて `narrate` からやり直す。

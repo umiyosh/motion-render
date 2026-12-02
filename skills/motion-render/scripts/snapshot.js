@@ -1,9 +1,12 @@
-// Injected into an html film page for the layout check (render.ts). It lists what paints on screen
-// now, as boxes in frame px; layout.ts decides which of them are mistakes. Plain JS because it runs
-// in the page, not in Node.
+// Injected into an html film's page, or the Motion player's film frame, for the layout check
+// (render.ts). It lists what paints on screen now, as boxes in frame px; layout.ts decides which of
+// them are mistakes. Plain JS because it runs in the page, not in Node.
 (function () {
   var SIDES = ["Top", "Right", "Bottom", "Left"];
-  var FRAME = { left: 0, top: 0, right: 1920, bottom: 1080 };
+  // The page's viewport: 1920x1080 for an html film, the film's own size in a Motion film frame.
+  var FRAME;
+  // A backdrop covers at least this share of the frame's width and height (collect).
+  var BACKDROP = 0.9;
   var POINTS = [
     [0.5, 0.5],
     [0.25, 0.25],
@@ -257,7 +260,17 @@
     return anc;
   }
 
-  function collect(all) {
+  // A layer as big as the frame with no text of its own: the Motion player's transparent canvas#fx
+  // on top of every scene, or a scene's full-frame backdrop. A drifting backdrop leaves too little in
+  // view for its visible area to tell, so its own rect decides.
+  function isBackdrop(el) {
+    var r = el.getBoundingClientRect();
+    return r.width >= BACKDROP * FRAME.right && r.height >= BACKDROP * FRAME.bottom && !ownText(el);
+  }
+
+  // With skipBackdrops, backdrops are left out: not reported, and seen through when looking for
+  // what covers a box (coverAt finds only boxes that were collected).
+  function collect(all, skipBackdrops) {
     var clipOf = clipper();
     var keyOf = new Map();
     var boxes = [];
@@ -269,6 +282,7 @@
       var kind = paint(el, cs),
         shown = opacity(el);
       if (!kind || shown < 0.05) return;
+      if (skipBackdrops && isBackdrop(el)) return;
       var r = rectOf(el, kind, cs),
         shape = clipArea(el);
       if (shape) r = cross(r, shape);
@@ -282,7 +296,7 @@
         y: v.top,
         w: v.right - v.left,
         h: v.bottom - v.top,
-        cut: r.left < -2 || r.top < -2 || r.right > 1922 || r.bottom > 1082,
+        cut: r.left < -2 || r.top < -2 || r.right > FRAME.right + 2 || r.bottom > FRAME.bottom + 2,
         anc: ancestors(el, keyOf),
         // data-wiping: a scene film.wipe is changing; the next one shows only inside its shape
         ok: !!el.closest("[data-layout-ok],[data-wiping]"),
@@ -329,8 +343,11 @@
     });
   }
 
-  window.__layoutSnapshot = function () {
-    var got = collect(Array.prototype.slice.call(document.querySelectorAll("*")));
+  // opts.backdrops false: leave backdrops out (Motion films, whose player puts canvas#fx on top).
+  window.__layoutSnapshot = function (opts) {
+    FRAME = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    var skip = !!opts && opts.backdrops === false;
+    var got = collect(Array.prototype.slice.call(document.querySelectorAll("*")), skip);
     // Hit testing skips pointer-events: none, which says nothing about what is drawn on top.
     var style = document.createElement("style");
     style.textContent = "* { pointer-events: auto !important; }";

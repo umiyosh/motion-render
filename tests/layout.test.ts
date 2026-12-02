@@ -3,6 +3,7 @@ import {
   findLayoutIssues,
   formatIssue,
   parseBoxes,
+  sceneKeys,
   type LayoutBox,
   type LayoutSample,
 } from "../skills/motion-render/scripts/layout.ts";
@@ -128,6 +129,40 @@ describe("findLayoutIssues", () => {
   it("skips boxes marked data-layout-ok", () => {
     const boxes = [box(1, [0, 0, 100, 50]), box(2, [80, 10, 100, 50], { ok: true })];
     expect(findLayoutIssues(held(boxes))).toEqual([]);
+  });
+});
+
+describe("sceneKeys", () => {
+  // A Motion film builds each scene's DOM anew: the same element indices, the same labels.
+  const parts = [
+    { a0: 0, dur: 1 },
+    { a0: 1, dur: 1 },
+  ];
+  const pair = () => [
+    box(1, [0, 0, 100, 50], { anc: [0] }),
+    box(2, [90, 10, 100, 50], { anc: [0], under: 1 }),
+  ];
+
+  it("keeps the findings of two scenes apart", () => {
+    const samples = [0.2, 0.4, 0.6, 1.2, 1.4, 1.6].map((t) => ({
+      t,
+      boxes: sceneKeys(pair(), parts, t),
+    }));
+    // Without the scenes' own keys this is one finding over 0.4-1.6s.
+    expect(findLayoutIssues(samples).map(formatIssue)).toEqual([
+      "0.4-0.6s: #b2 is hidden under #b1",
+      "1.4-1.6s: #b2 is hidden under #b1",
+    ]);
+  });
+
+  it("moves a box's key, its ancestors and what covers it into its scene's range", () => {
+    const [a, b] = sceneKeys(pair(), parts, 1.5);
+    const [c, d] = sceneKeys(pair(), parts, 0.5);
+    expect([a!.key, b!.key].some((k) => k === c!.key || k === d!.key)).toBe(false);
+    expect(b!.under).toBe(a!.key);
+    expect(b!.anc).toEqual(a!.anc);
+    // Past the last scene (the film's very end) a box stays in the last scene's range.
+    expect(sceneKeys(pair(), parts, 2)[0]!.key).toBe(a!.key);
   });
 });
 

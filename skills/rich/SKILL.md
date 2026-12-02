@@ -370,7 +370,8 @@ Claude Motion で作る映像では、タイトルの場面に手で小さく入
    1. `Artifact` の `read` で `paths: ["index.html", "artifact-type/app.js", "artifact-type/app.css"]`、`out_dir: <work>/film`
    2. `ArtifactData` の `list`（`collection: "modules"`）と `get`（`film`/`script`）を `out_dir: <work>/store` で保存
    3. `motion-render prepare <work>/store <work>/film`
-   4. `motion-render stills` で全場面を見てから `motion-render build <work>`
+   4. `motion-render check <work>/film` を `layout ok` まで直す（直すのは Motion の場面。直したら 2・3 で取り直す）
+   5. `motion-render stills` で全場面を見てから `motion-render build <work>`
 
 Motion の動画を、音ハメ無しで MP4 にするだけのときは、`/motion-render` の「Claude Motion で作るとき」で作る。
 

@@ -2,10 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { capturePages, checkFilmDir, openFilm } from "../skills/motion-render/scripts/render.ts";
 import { prepare } from "../skills/motion-render/scripts/store.ts";
-import { tempDir } from "./helpers.ts";
+import { SCRIPT, tempDir, wav, workDir } from "./helpers.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 const CLI = join(import.meta.dirname, "..", "skills", "motion-render", "scripts", "cli.ts");
@@ -81,6 +81,59 @@ describe("motion-render command", () => {
     expect(() => execFileSync(process.execPath, [CLI, "nope"], { stdio: "pipe" })).toThrow(
       /unknown command or wrong arguments/
     );
+  });
+});
+
+describe("layout check of a Motion film", () => {
+  // The CLI as a real process: stdout, stderr and whether it failed.
+  const runCli = (...args: string[]) => {
+    const r = spawnSync(process.execPath, [CLI, ...args], {
+      encoding: "utf8",
+      env: { ...process.env, MOTION_RENDER_PAGES: "1" },
+    });
+    return { ok: r.status === 0, out: r.stdout, err: r.stderr };
+  };
+  const OVERLAP = 'div.card "左" and div.card "右" partly overlap';
+
+  it("reports the cards that overlap in each scene, and not the player's #fx or a drifting backdrop", () => {
+    const r = runCli("check", filmDir());
+    expect(r.ok).toBe(false);
+    // One finding per scene: the scenes' DOMs reuse the same element indices.
+    expect(r.err.split("\n").filter((l) => l.startsWith("layout:"))).toEqual([
+      `layout: 0.1-1.4s: ${OVERLAP}`,
+      `layout: 1.6-3.4s: ${OVERLAP}`,
+      "layout: 2 issues",
+    ]);
+    expect(r.err).toContain("2 layout issues in");
+  });
+
+  it("warns and checks nothing when the player has no film frame, without stopping", () => {
+    const dir = filmDir();
+    writeFileSync(join(dir, "cut.js"), "NOFRAME");
+    const r = runCli("check", dir);
+    expect(r.err).toMatch(/warning: .*film frame/);
+    expect(r.ok).toBe(true);
+    expect(r.out).toContain("layout ok");
+  });
+
+  it("stops build before drawing, as for an html film", () => {
+    const work = workDir(SCRIPT, { intro: 1, flow: 1.5 });
+    const scenes = [
+      { id: "intro", name: "Intro", start: 0, dur: 1.5, speech: 1 },
+      { id: "flow", name: "flow", start: 1.5, dur: 2, speech: 1.5 },
+    ];
+    writeFileSync(join(work, "timing.json"), JSON.stringify({ total: 3.5, scenes }));
+    writeFileSync(join(work, "audio", "bgm.json"), JSON.stringify({ file: "bgm.wav" }));
+    writeFileSync(join(work, "audio", "bgm.wav"), wav(3.5));
+    cpSync(filmDir(), join(work, "film"), { recursive: true });
+    const out = join(work, "out.mp4");
+    const r = runCli("build", work, out);
+    expect(r.ok).toBe(false);
+    expect(r.err).toContain(`layout: 0.1-1.4s: ${OVERLAP}`);
+    expect(r.err).toContain(
+      "fix the layout issues above in the Motion film's scenes, then build again"
+    );
+    expect(existsSync(out)).toBe(false);
   });
 });
 

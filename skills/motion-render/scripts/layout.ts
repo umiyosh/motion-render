@@ -1,4 +1,4 @@
-// Layout check of an html film: samples the page through the film and reports what a viewer would
+// Layout check of a film: samples the page through the film and reports what a viewer would
 // see as a mistake: two things partly on top of each other, something sticking out of the box it
 // sits in or out of the frame, something hidden under another thing, and text too small or too
 // faint to read.
@@ -319,14 +319,28 @@ export function parseBoxes(raw: unknown): LayoutBox[] {
   return raw.map(parseBox);
 }
 
+// More elements than one scene's DOM holds.
+const SCENE_KEYS = 1_000_000;
+
+// A Motion film builds each scene's DOM anew, so an element's index names another element in the
+// next scene, and findings of two scenes would merge into one. Each scene's keys (its boxes, their
+// ancestors, what covers them) are moved into a range of their own: the scene that holds t.
+export function sceneKeys(boxes: LayoutBox[], scenes: SceneSpan[], t: number): LayoutBox[] {
+  const i = scenes.findIndex((p) => t < p.a0 + p.dur);
+  const base = (i < 0 ? scenes.length - 1 : i) * SCENE_KEYS;
+  return boxes.map((b) => ({
+    ...b,
+    key: base + b.key,
+    anc: b.anc.map((k) => base + k),
+    under: b.under === null ? null : base + b.under,
+  }));
+}
+
 // Samples the whole film every `step` seconds, on all of the film's pages at once, and judges the
 // samples in film order. A finding needs two samples in a row, so at 0.1 s a pose held for 0.2 s is
-// reported. A film opened with only some scene files is sampled over those scenes only. Motion films
-// draw inside their own player and cannot be inspected, so they get null.
-export async function checkLayout(film: Film, step = 0.1): Promise<LayoutIssue[] | null> {
-  const inspect = film.inspect;
-  if (!inspect) return null;
-  const only = film.only;
+// reported. A film opened with only some scene files is sampled over those scenes only.
+export async function checkLayout(film: Film, step = 0.1): Promise<LayoutIssue[]> {
+  const { inspect, only } = film;
   const spans = only ? film.meta.parts.filter((p) => only.includes(p.key)) : null;
   const times = Array.from(
     { length: Math.ceil(film.meta.duration / step - 1e-9) },
