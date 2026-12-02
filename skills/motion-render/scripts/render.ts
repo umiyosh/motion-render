@@ -6,9 +6,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
-import { chromium, type Browser, type LaunchOptions, type Page } from "playwright-core";
+import { chromium, type Browser, type Frame, type LaunchOptions, type Page } from "playwright-core";
 import { errorMessage, field, isRecord, readJson } from "./json.ts";
-import { parseBoxes, type LayoutBox } from "./layout.ts";
+import { parseBoxes, sceneKeys, type LayoutBox } from "./layout.ts";
 import { limit } from "./limit.ts";
 import { filmPage } from "./scenes.ts";
 
@@ -96,8 +96,8 @@ export interface Film {
   meta: FilmMeta;
   // `still`: the time of the MP4 frame the picture at t goes into (motion blur), t when omitted.
   frame(t: number, still?: number): Promise<Buffer>;
-  // html films only: what paints on screen at t, for the layout check.
-  inspect?(t: number): Promise<LayoutBox[]>;
+  // What paints on screen at t, for the layout check.
+  inspect(t: number): Promise<LayoutBox[]>;
   warnings(): Promise<string[]>;
   close(): Promise<void>;
   // How many frame or inspect calls run at once: one per page.
@@ -134,6 +134,8 @@ declare global {
     __animation: {
       load(film: FilmData): unknown;
       frame(t: number, opts: { scale: number }): unknown;
+      // Lays the film frame's DOM out at t without drawing a picture (the layout check).
+      seek(t: number): unknown;
       consoleLog(): unknown;
     };
     // An html film's hook: the page lays itself out at time t and the runner screenshots it.
@@ -145,7 +147,7 @@ declare global {
       ready?(): unknown;
     };
     // Added by snapshot.js for the layout check.
-    __layoutSnapshot(): unknown;
+    __layoutSnapshot(opts?: { backdrops: boolean }): unknown;
   }
 }
 
@@ -260,7 +262,61 @@ async function closeBrowser(b: Browser, ms: number): Promise<void> {
   }
 }
 
-async function motionFilm(page: Page, dir: string, call: Call): Promise<PageFilm> {
+// The Motion player lays the scene at t out as DOM in an iframe of its own (#film-root > #stage),
+// the same frame for every scene. That is the player's inside, not a published API.
+async function filmFrame(page: Page, call: Call): Promise<Frame | null> {
+  for (const f of page.frames()) {
+    if (f === page.mainFrame()) continue;
+    const root = call(
+      f.evaluate(() => !!document.querySelector("#film-root")),
+      "film frame lookup"
+    );
+    // A frame that went away or never answered is not the film frame.
+    if (await root.catch(() => false)) return f;
+  }
+  return null;
+}
+
+// What paints in the Motion film's frame at t, the scene's keys apart from the other scenes'
+// (sceneKeys). Seeking lays the DOM out without drawing the picture frame() would (6 times faster).
+// With no film frame the player has changed: `lost` warns, and the check sees nothing rather than
+// stopping the build.
+function motionInspect(page: Page, meta: FilmMeta, call: Call, lost: () => void) {
+  let frame: Frame | null = null;
+  const snapshot = (f: Frame, t: number) =>
+    call(
+      f.evaluate(() =>
+        typeof window.__layoutSnapshot === "function"
+          ? window.__layoutSnapshot({ backdrops: false })
+          : null
+      ),
+      `layout snapshot at ${sec(t)}s`
+    );
+  return async (t: number): Promise<LayoutBox[]> => {
+    await call(
+      page.evaluate((tt) => window.__animation.seek(tt), t),
+      `__animation.seek(${sec(t)})`
+    );
+    if (!frame || frame.isDetached()) frame = await filmFrame(page, call);
+    if (!frame) {
+      lost();
+      return [];
+    }
+    let raw = await snapshot(frame, t);
+    if (raw === null) {
+      await call(frame.addScriptTag({ path: SNAPSHOT }), "snapshot.js");
+      raw = await snapshot(frame, t);
+    }
+    return sceneKeys(parseBoxes(raw), meta.parts, t);
+  };
+}
+
+async function motionFilm(
+  page: Page,
+  dir: string,
+  call: Call,
+  lost: () => void
+): Promise<PageFilm> {
   await page.goto(pathToFileURL(resolve(dir, "index.html")).href + "#tools");
   await page.waitForFunction(() => typeof window.__animation === "object");
   const res = await call(
@@ -274,8 +330,10 @@ async function motionFilm(page: Page, dir: string, call: Call): Promise<PageFilm
       "film failed to load: " + (typeof msg === "string" && msg ? msg : String(error))
     );
   }
+  const meta = parseMeta(field(res, "meta"));
   return {
-    meta: parseMeta(field(res, "meta")),
+    meta,
+    inspect: motionInspect(page, meta, call, lost),
     async frame(t) {
       const url = await call(
         page.evaluate((tt) => window.__animation.frame(tt, { scale: 1 }), t),
@@ -406,8 +464,17 @@ export async function openFilm(dir: string, opts: FilmOptions = {}): Promise<Fil
   const closeAll = () =>
     Promise.all(browsers.map((b) => closeBrowser(b, pageMs))).then(() => entry?.close());
   const call: Call = (p, what) => limit(p, pageMs, `the film page's ${what}`);
+  // Once for the film, not once for each of its pages.
+  let warned = false;
+  const lost = () => {
+    if (!warned)
+      console.error(
+        "motion-render: warning: the Motion player has no film frame (#film-root) to look into, so the layout check sees nothing. The player has changed: update motion-render."
+      );
+    warned = true;
+  };
   const open = (page: Page) =>
-    entry ? htmlFilm(page, entry.file, call) : motionFilm(page, dir, call);
+    entry ? htmlFilm(page, entry.file, call) : motionFilm(page, dir, call, lost);
   try {
     // The first launch may download Chromium, so the others wait for it.
     browsers.push(await launch());
@@ -424,8 +491,7 @@ export async function openFilm(dir: string, opts: FilmOptions = {}): Promise<Fil
       pages,
       only: entry?.ids ?? null,
       frame: (t, still) => run((f) => f.frame(t, still)),
-      inspect:
-        first.inspect && ((t) => run((f) => (f.inspect ? f.inspect(t) : Promise.resolve([])))),
+      inspect: (t) => run((f) => f.inspect(t)),
       // Every page logs the same film, so the same warning comes once.
       warnings: async () => [
         ...new Set((await Promise.all(films.map((f) => f.warnings()))).flat()),
