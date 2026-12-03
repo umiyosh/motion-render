@@ -506,9 +506,12 @@ async function main(): Promise<void> {
 }
 
 // Exits once the output is written. A Chromium that would not close (#51) holds its pipe open and
-// would keep Node running; exiting lets Playwright kill it.
+// would keep Node running; exiting lets Playwright kill it. A signal that came during a synchronous
+// ffmpeg is still queued then: one more turn of the event loop runs its handler (exit 143) first.
 function exitWhenWritten(): void {
-  process.stdout.write("", () => process.stderr.write("", () => process.exit()));
+  process.stdout.write("", () =>
+    process.stderr.write("", () => setImmediate(() => process.exit()))
+  );
 }
 
 // Every way out, a failed command's too, ends in process.exit, so the work files go here.
