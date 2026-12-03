@@ -1,7 +1,7 @@
 // The commands of a beat-synced film: the timing table Claude writes the music direction from, the
 // takes shown bar by bar, scoring the film with the chosen bars, and measuring the MP4.
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
+import { tempDir } from "./temp.ts";
 import { join, resolve } from "node:path";
 import { bgmTakes } from "./audio.ts";
 import { clock, loadScript, loadTiming, type Script, type Timing } from "./work.ts";
@@ -73,7 +73,7 @@ function rankDrafts(
   drafts: Draft[]
 ): (Draft & { checks: number; moments: number })[] {
   const timing = loadTiming(work);
-  const tmp = mkdtempSync(join(tmpdir(), "mr-draft-"));
+  const tmp = tempDir("mr-draft-");
   return drafts
     .map((d) => {
       const tried = { ...script, score: { take: d.take, bars: d.bars } };

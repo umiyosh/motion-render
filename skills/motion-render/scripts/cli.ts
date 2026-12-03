@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // motion-render: テーマから作った動画（Claude Motion か html）に、ナレーションと BGM を付けて MP4 にする CLI。
-import { writeFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { removeTempDirs, tempDir } from "./temp.ts";
 import { join, resolve, basename, dirname } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -139,7 +139,7 @@ function stillFinish(filmDir: string): ((png: Buffer, t: number) => Buffer) | nu
   if (!look) return null;
   const timing = loadTiming(work),
     leak = lookImage(look),
-    dir = mkdtempSync(join(tmpdir(), "mr-still-"));
+    dir = tempDir("mr-still-");
   return (png, t) => {
     const raw = join(dir, "raw.png");
     writeFileSync(raw, png);
@@ -370,7 +370,7 @@ function buildFinish(script: Script, timing: Timing, fps: number): Finish | unde
   const leak = lookImage(look);
   const graph = (i: string, o: string) => lookGraph({ name: look, timing, fps, leak }, i, o);
   if (!timing.bpm) return { graph };
-  const file = join(mkdtempSync(join(tmpdir(), "mr-plain-")), "plain.mkv");
+  const file = join(tempDir("mr-plain-"), "plain.mkv");
   return { graph, plain: { file, ...MOTION_SIZE } };
 }
 
@@ -511,4 +511,6 @@ function exitWhenWritten(): void {
   process.stdout.write("", () => process.stderr.write("", () => process.exit()));
 }
 
+// Every way out, a failed command's too, ends in process.exit, so the work files go here.
+process.on("exit", removeTempDirs);
 main().then(exitWhenWritten, (e: unknown) => die(errorMessage(e)));
