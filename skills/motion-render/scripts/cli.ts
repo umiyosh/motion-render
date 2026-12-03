@@ -513,4 +513,10 @@ function exitWhenWritten(): void {
 
 // Every way out, a failed command's too, ends in process.exit, so the work files go here.
 process.on("exit", removeTempDirs);
+// A stop by signal exits too, with the shell's code for it. Without this the process dies before
+// "exit", or, once Chromium is up, Playwright's own handler only closes the browser. Ctrl-C still
+// reaches ffmpeg itself (same process group).
+const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
+for (const [signal, code] of Object.entries(SIGNAL_CODES))
+  process.on(signal, () => process.exit(code));
 main().then(exitWhenWritten, (e: unknown) => die(errorMessage(e)));
