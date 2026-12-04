@@ -1,7 +1,7 @@
 // Commands that wait on ffmpeg must not wait forever (#51): a stalled ffmpeg is killed and the
 // command fails with what it was waiting for.
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { chmodSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { measureSyncPictures } from "../skills/motion-render/scripts/sync.ts";
 import { ffmpegSync, findFfmpeg } from "../skills/motion-render/scripts/audio.ts";
@@ -60,8 +60,16 @@ const TIMING = {
 const KICKS = [1, 1.5, 2, 2.5].map((t, i) => ({ t, slot: 4 + 4 * i, k: "kick" as const, v: 0.9 }));
 
 describe("a stalled ffmpeg", () => {
+  // The report of where a killed ffmpeg waited (motion-render-ffmpeg-<pid>.txt) is the user's to
+  // read, so the CLI keeps it; here it goes in a temp dir of each test's own.
+  let reports = "";
+  beforeEach(() => {
+    reports = tempDir("mr-stall-");
+    vi.stubEnv("TMPDIR", reports);
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
+    rmSync(reports, { recursive: true, force: true });
   });
 
   it("fails the preview's sync measure instead of waiting forever", async () => {

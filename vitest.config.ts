@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
+    setupFiles: ["tests/setup.ts"],
     // The render tests start Chromium; give them room on a cold CI runner.
     testTimeout: 60_000,
     hookTimeout: 60_000,

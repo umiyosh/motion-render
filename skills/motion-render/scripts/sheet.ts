@@ -1,8 +1,8 @@
 // One contact sheet of a film's MP4 for a critic: the middle of every scene, a beat before, on and
 // after each drop, and the final hit, four to a row. A critic reads one image instead of a hundred
 // frames, which keeps a review round to minutes.
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
+import { tempDir } from "./temp.ts";
 import { join } from "node:path";
 import { ffmpegSync } from "./audio.ts";
 import { clock, type Timing } from "./work.ts";
@@ -58,7 +58,7 @@ export async function writeSheet(
   out: string
 ): Promise<string[]> {
   const shots = sheetShots(timing);
-  const dir = mkdtempSync(join(tmpdir(), "mr-sheet-"));
+  const dir = tempDir("mr-sheet-");
   const files = await Promise.all(
     shots.map(async (s, i) => {
       const f = join(dir, `${String(i).padStart(3, "0")}.png`);

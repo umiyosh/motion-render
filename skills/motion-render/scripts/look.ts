@@ -14,8 +14,7 @@
 // section head. Every pass over the whole frame that varies across it cost 3.5 to 7.5 s (a
 // vignette, by ffmpeg's filter, a multiply or an overlay; a grain, which also made x264 5 to 8
 // times slower), so a look has none: the styles draw their ground and its texture (styles.css).
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempDir } from "./temp.ts";
 import { join } from "node:path";
 import { ffmpegSync } from "./audio.ts";
 import type { Timing } from "./work.ts";
@@ -66,7 +65,7 @@ const n = (v: number): string => v.toFixed(3);
 // edge in the alpha. Every leak of the film reuses it.
 export function lookImage(name: LookName): string {
   const p = PRESETS[name];
-  const leak = join(mkdtempSync(join(tmpdir(), "mr-look-")), "leak.png");
+  const leak = join(tempDir("mr-look-"), "leak.png");
   // The fall-off spans under 60 levels of alpha over 1300 px, which showed as bands: a fixed dither
   // of one level breaks them (drawn once, so it costs nothing per frame).
   const alpha = `clip(255*${LEAK.peak}*max(0,1-X/(W*${LEAK.reach}))+2*random(1)-1,0,255)`;

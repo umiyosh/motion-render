@@ -1,8 +1,9 @@
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir as scriptTempDir } from "../skills/motion-render/scripts/temp.ts";
 
-export const tempDir = (prefix = "mr-test-"): string => mkdtempSync(join(tmpdir(), prefix));
+// Removed when the test file is done (tests/setup.ts).
+export const tempDir = (prefix = "mr-test-"): string => scriptTempDir(prefix);
 
 type BarKind = "pad" | "drums" | "silent" | "loud" | "four";
 

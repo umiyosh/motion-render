@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // motion-render: テーマから作った動画（Claude Motion か html）に、ナレーションと BGM を付けて MP4 にする CLI。
-import { writeFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { removeTempDirs, tempDir } from "./temp.ts";
 import { join, resolve, basename, dirname } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -139,7 +139,7 @@ function stillFinish(filmDir: string): ((png: Buffer, t: number) => Buffer) | nu
   if (!look) return null;
   const timing = loadTiming(work),
     leak = lookImage(look),
-    dir = mkdtempSync(join(tmpdir(), "mr-still-"));
+    dir = tempDir("mr-still-");
   return (png, t) => {
     const raw = join(dir, "raw.png");
     writeFileSync(raw, png);
@@ -370,7 +370,7 @@ function buildFinish(script: Script, timing: Timing, fps: number): Finish | unde
   const leak = lookImage(look);
   const graph = (i: string, o: string) => lookGraph({ name: look, timing, fps, leak }, i, o);
   if (!timing.bpm) return { graph };
-  const file = join(mkdtempSync(join(tmpdir(), "mr-plain-")), "plain.mkv");
+  const file = join(tempDir("mr-plain-"), "plain.mkv");
   return { graph, plain: { file, ...MOTION_SIZE } };
 }
 
@@ -506,9 +506,20 @@ async function main(): Promise<void> {
 }
 
 // Exits once the output is written. A Chromium that would not close (#51) holds its pipe open and
-// would keep Node running; exiting lets Playwright kill it.
+// would keep Node running; exiting lets Playwright kill it. A signal that came during a synchronous
+// ffmpeg is still queued then: one more turn of the event loop runs its handler (exit 143) first.
 function exitWhenWritten(): void {
-  process.stdout.write("", () => process.stderr.write("", () => process.exit()));
+  process.stdout.write("", () =>
+    process.stderr.write("", () => setImmediate(() => process.exit()))
+  );
 }
 
+// Every way out, a failed command's too, ends in process.exit, so the work files go here.
+process.on("exit", removeTempDirs);
+// A stop by signal exits too, with the shell's code for it. Without this the process dies before
+// "exit", or, once Chromium is up, Playwright's own handler only closes the browser. Ctrl-C still
+// reaches ffmpeg itself (same process group).
+const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
+for (const [signal, code] of Object.entries(SIGNAL_CODES))
+  process.on(signal, () => process.exit(code));
 main().then(exitWhenWritten, (e: unknown) => die(errorMessage(e)));
