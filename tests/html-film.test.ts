@@ -268,12 +268,16 @@ describe("html film", () => {
     expect(() => run("check", join(work, "film"))).toThrow(
       /#cond .* and #cross "✕" partly overlap/
     );
+    // stills draws a film that has not passed the check, and points to check instead of running it.
+    const unchecked = run("stills", join(work, "film"), join(work, "stills"), "0.5");
+    expect(unchecked).toContain("done: 1 stills");
+    expect(unchecked).toContain('layout: not checked by stills; run "motion-render check');
     writeFileSync(join(work, "film", "index.html"), page(false));
     expect(run("check", join(work, "film"))).toContain("layout ok");
-    expect(run("stills", join(work, "film"), join(work, "stills"), "0.5,1.5")).toContain(
-      "done: 2 stills"
-    );
-    expect(readdirSync(join(work, "stills")).sort()).toEqual(["t_0.50.png", "t_1.50.png"]);
+    const stills = run("stills", join(work, "film"), join(work, "stills2"), "0.5,1.5");
+    expect(stills).toContain("done: 2 stills");
+    expect(stills).toMatch(/layout ok: unchanged since \d\d:\d\d:\d\d/);
+    expect(readdirSync(join(work, "stills2")).sort()).toEqual(["t_0.50.png", "t_1.50.png"]);
   });
 });
 

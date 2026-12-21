@@ -273,7 +273,7 @@ Claude Motion で作る映像では、タイトルの場面に手で小さく入
 - `scripts/render.ts`: プレーヤーを開いてコマを返す。描画中は外部への通信を遮断し、Chromium の sandbox を有効にする
 - `scripts/kit.ts`・`kit/`: html の映像のプレーヤー（`player.js`）、音ハメの部品（`beat.js`）、土台・作風・部品の CSS を、フォントと GSAP と一緒に置く（`kit`）
 - `scripts/scenes.ts`: `film/scenes/*.html` を index.html の `<!-- scenes -->` に差し込んで、描画するページにする
-- `scripts/layout.ts`・`scripts/snapshot.js`・`scripts/repeat.ts`: html の映像の確認（配置、短すぎる文字、巻き戻しで変わる絵。`check`。`stills`・`build` も実行する）
+- `scripts/layout.ts`・`scripts/snapshot.js`・`scripts/repeat.ts`: html の映像の確認（配置、短すぎる文字、巻き戻しで変わる絵。`check`。`preview`・`build` も実行する）
 - `scripts/steps.ts`: 各コマンドの開始と終了を `<work>/steps.jsonl` に残し、工程ごとの時間の表にする（`times`）
 - `references/html-film.md`: html の映像の書き方、音ハメの演出と書き方、配置の決まり、部品、場面を分けて書くときの決まり
 - `references/setup.md`: API キー、通信先、描画のブラウザが起動しないときと、ハーネス別の設定（利用者に案内する内容）

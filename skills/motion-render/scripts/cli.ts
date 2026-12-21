@@ -175,12 +175,19 @@ async function stills(filmDir: string, outDir: string, list: string): Promise<vo
       const png = await film.frame(t);
       writeFileSync(join(outDir, `t_${t.toFixed(2)}.png`), finish ? finish(png, t) : png);
     }
-    await reportLayout(film, filmDir);
     for (const w of await film.warnings()) console.error("runner", w);
   } finally {
     await film.close();
   }
   console.log(`done: ${times.length} stills in ${outDir}`);
+  // The layout check samples the whole film (2 min for a 111 s three.js film) and gates nothing here:
+  // check and build run it. stills only says whether the film as it is now has passed it.
+  const since = passedUnchanged(filmDir);
+  console.log(
+    since
+      ? `layout ok: unchanged since ${since}`
+      : `layout: not checked by stills; run "motion-render check ${filmDir}"`
+  );
 }
 
 async function check(filmDir: string, scenes: string[]): Promise<void> {
