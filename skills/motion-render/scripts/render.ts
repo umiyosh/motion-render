@@ -70,6 +70,10 @@ const LAUNCH: LaunchOptions = {
     // software. Chromium's silent fallback to it is deprecated: opt in, so WebGL keeps working there.
     // The page still has no network and runs inside Chromium's sandbox.
     "--enable-unsafe-swiftshader",
+    // On a Mac, headless Chromium still draws WebGL in software unless told to use Metal: a three.js
+    // film drew about 7 frames a second that way. Metal draws it on the GPU, inside the same
+    // sandbox; Chromium falls back to software where Metal is missing.
+    ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
   ],
 };
 
