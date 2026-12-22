@@ -68,7 +68,12 @@ describe("motion-render command", () => {
     expect(run("stills", join(work, "film"), join(work, "stills"), "0.5,2")).toContain(
       "done: 2 stills"
     );
-    expect(readdirSync(join(work, "stills")).sort()).toEqual(["t_0.50.png", "t_2.00.png"]);
+    expect(readdirSync(join(work, "stills")).sort()).toEqual([
+      "sheet.png",
+      "sheet.txt",
+      "t_0.50.png",
+      "t_2.00.png",
+    ]);
     expect(readFileSync(join(work, "stills", "t_2.00.png")).subarray(0, 4)).toEqual(PNG);
     expect(existsSync(join(work, "film", "cut.js"))).toBe(true);
   });

@@ -43,6 +43,7 @@ import {
 } from "./work.ts";
 import {
   checkHits,
+  listenLifts,
   runBeatBgm,
   runScore,
   runSync,
@@ -57,7 +58,7 @@ import { prepare } from "./store.ts";
 import { errorMessage, field, readJson } from "./json.ts";
 import { stepsTable, timed, workOf } from "./steps.ts";
 import { ranOnLines, resolveSfxTimes, writeWords } from "./words.ts";
-import { mp4Picture, writeSheet } from "./sheet.ts";
+import { mp4Picture, printSheet, writeSheet, writeStillsSheet } from "./sheet.ts";
 
 const USAGE = `usage (one work dir per video; see SKILL.md for its layout):
   motion-render narrate <work>            Narrate every scene of <work>/script.json (Gemini TTS)
@@ -92,7 +93,8 @@ const USAGE = `usage (one work dir per video; see SKILL.md for its layout):
                                           and text too small or too faint to read. With scene files (html
                                           films; names in <filmDir>/scenes), only those are put in and checked.
   motion-render stills <filmDir> <outDir> <t1,t2,...>
-                                          Write PNG stills at the given seconds (and run check).
+                                          Write PNG stills at the given seconds, and all of them in time
+                                          order on one <outDir>/sheet.png.
   motion-render preview <work> [out.png]  Before building: run check, draw the contact sheet and, for a
                                           beat-synced film, the sync report, from only the frames they
                                           read (no MP4). Default sheet: <work>/sheet.png.
@@ -165,21 +167,29 @@ function stillFinish(filmDir: string): ((png: Buffer, t: number) => Buffer) | nu
 }
 
 async function stills(filmDir: string, outDir: string, list: string): Promise<void> {
-  const times = list.split(",").map(Number);
+  const times = list
+    .split(",")
+    .map(Number)
+    .sort((a, b) => a - b);
   if (times.some((t) => !Number.isFinite(t))) throw new Error(`times must be numbers: ${list}`);
   mkdirSync(outDir, { recursive: true });
+  const files = times.map((t) => join(outDir, `t_${t.toFixed(2)}.png`));
   const finish = stillFinish(filmDir);
   const film = await openFilm(filmDir, { pages: capturePages() });
   try {
-    for (const t of times) {
-      const png = await film.frame(t);
-      writeFileSync(join(outDir, `t_${t.toFixed(2)}.png`), finish ? finish(png, t) : png);
-    }
+    await Promise.all(
+      times.map(async (t, i) => {
+        const png = await film.frame(t);
+        writeFileSync(files[i]!, finish ? finish(png, t) : png);
+      })
+    );
     for (const w of await film.warnings()) console.error("runner", w);
   } finally {
     await film.close();
   }
   console.log(`done: ${times.length} stills in ${outDir}`);
+  const sheet = join(outDir, "sheet.png");
+  if (times.length > 1) printSheet(sheet, writeStillsSheet(files, times, sheet));
   // The layout check samples the whole film (2 min for a 111 s three.js film) and gates nothing here:
   // check and build run it. stills only says whether the film as it is now has passed it.
   const since = passedUnchanged(filmDir);
@@ -360,7 +370,9 @@ async function build(work: string, out: string, fpsArg: number): Promise<void> {
     const timedSfx = resolveSfxTimes(work, script, timing);
     const sfx = placeSfx(timedSfx, film.meta.parts, warn).map((c) => sfxTrack(work, c, narration));
     const audio = join(work, "audio", "mix.m4a");
-    const score = script.bpm ? scoreInput(work, script, narration) : undefined;
+    const score = script.bpm
+      ? { ...scoreInput(work, script, narration), lifts: listenLifts(script, timing) }
+      : undefined;
     await mix(
       work,
       script,
@@ -415,13 +427,6 @@ function runBuild([a, b]: string[], { fps }: Options): Promise<void> {
     b ?? join(process.env.MOTION_RENDER_OUT_DIR || process.cwd(), `${basename(work)}.mp4`)
   );
   return readingScore(work, "build", () => build(work, out, fps));
-}
-
-function printSheet(file: string, names: string[]): void {
-  for (const n of names) console.log(n);
-  console.log(
-    `sheet: ${file} (${names.length} frames; names in ${file.replace(/\.png$/, "")}.txt)`
-  );
 }
 
 async function runSheet(work: string, mp4: string, out?: string): Promise<void> {

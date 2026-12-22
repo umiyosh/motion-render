@@ -274,10 +274,15 @@ describe("html film", () => {
     expect(unchecked).toContain('layout: not checked by stills; run "motion-render check');
     writeFileSync(join(work, "film", "index.html"), page(false));
     expect(run("check", join(work, "film"))).toContain("layout ok");
-    const stills = run("stills", join(work, "film"), join(work, "stills2"), "0.5,1.5");
-    expect(stills).toContain("done: 2 stills");
+    const stills = run("stills", join(work, "film"), join(work, "stills2"), "1.5,0.5");
+    expect(stills).toContain("1 (row 1, column 1): 0:00.50"); // in time order, however asked for
     expect(stills).toMatch(/layout ok: unchanged since \d\d:\d\d:\d\d/);
-    expect(readdirSync(join(work, "stills2")).sort()).toEqual(["t_0.50.png", "t_1.50.png"]);
+    expect(readdirSync(join(work, "stills2")).sort()).toEqual([
+      "sheet.png",
+      "sheet.txt",
+      "t_0.50.png",
+      "t_1.50.png",
+    ]);
   });
 });
 

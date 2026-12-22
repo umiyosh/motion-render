@@ -1,5 +1,6 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { RATE } from "../skills/motion-render/scripts/audio.ts";
 import { tempDir as scriptTempDir } from "../skills/motion-render/scripts/temp.ts";
 
 // Removed when the test file is done (tests/setup.ts).
@@ -7,14 +8,13 @@ export const tempDir = (prefix = "mr-test-"): string => scriptTempDir(prefix);
 
 type BarKind = "pad" | "drums" | "silent" | "loud" | "four";
 
-// A drum track at 44.1 kHz, interleaved stereo: `start` s of silence, then one bar per entry of
+// A drum track at the score's rate, interleaved stereo: `start` s of silence, then one bar per entry of
 // `bars`. Drum bars have a kick on 1 and 3, a snare on 2 and 4 and a hat on every other 8th
 // (pattern "K.-. S.-. K.-. S.-."); "loud" bars hit harder; "pad" bars hold a quiet chord only.
 // "four" bars are four-on-the-floor: a kick on every beat, a clap on 2 and 4, and a sub bass that
 // fills the lows between the kicks as loudly as they do (pattern "K... X... K... X...").
 export function drumTrack(bpm: number, start: number, bars: BarKind[]): Float32Array {
-  const RATE = 44100,
-    bar = 240 / bpm,
+  const bar = 240 / bpm,
     step = bar / 16;
   const n = Math.round((start + bars.length * bar + 1) * RATE);
   const x = new Float32Array(n);

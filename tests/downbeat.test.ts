@@ -17,6 +17,7 @@ import {
   peaks,
   spectrogram,
 } from "../skills/motion-render/scripts/downbeat.ts";
+import { RATE } from "../skills/motion-render/scripts/audio.ts";
 import { writeWav } from "../skills/motion-render/scripts/score.ts";
 import { drumTrack, tempDir } from "./helpers.ts";
 
@@ -102,8 +103,7 @@ describe("which beat of our bars the downbeats fall on", () => {
 // note on every bar and a crash on each bar's head, as music marks a bar: drums alone are a one-bar
 // loop with nothing to tell beat 1 from beat 3.
 function song(file: string): void {
-  const RATE = 44100,
-    start = 0.5,
+  const start = 0.5,
     bars = 16,
     x = drumTrack(120, start, Array<"drums">(bars).fill("drums"));
   const notes = [55, 43.65, 65.41, 49];

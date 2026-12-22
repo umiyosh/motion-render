@@ -12,9 +12,15 @@ interface Shot {
   label: string;
 }
 
-const W = 480,
-  H = 270,
-  COLS = 4;
+// How a sheet is laid out: a critic's has four small tiles to a row, the maker's own stills three
+// larger ones, to judge lettering and line weight without opening each still.
+interface Grid {
+  w: number;
+  h: number;
+  cols: number;
+}
+const REVIEW: Grid = { w: 480, h: 270, cols: 4 };
+const STILLS: Grid = { w: 640, h: 360, cols: 3 };
 
 // The moments worth seeing, in time order.
 function sheetShots(timing: Timing): Shot[] {
@@ -66,14 +72,24 @@ export async function writeSheet(
       return f;
     })
   );
-  const rows = Math.ceil(files.length / COLS),
-    n = rows * COLS;
+  return tile(files, shots, out, REVIEW);
+}
+
+// The stills in `files` on one sheet, each named by its second.
+export function writeStillsSheet(files: string[], times: number[], out: string): string[] {
+  const shots = times.map((t) => ({ t, label: `${t.toFixed(2)}s` }));
+  return tile(files, shots, out, STILLS);
+}
+
+// Tiles the pictures onto one sheet, and writes and returns the name of each tile.
+function tile(files: string[], shots: Shot[], out: string, { w: W, h: H, cols }: Grid): string[] {
+  const n = Math.ceil(files.length / cols) * cols;
   const inputs = files.flatMap((f) => ["-i", f]);
   for (let i = files.length; i < n; i++)
     inputs.push("-f", "lavfi", "-i", `color=c=black:s=${W}x${H}:d=1`);
   const layout = Array.from(
     { length: n },
-    (_, i) => `${(i % COLS) * W}_${Math.floor(i / COLS) * H}`
+    (_, i) => `${(i % cols) * W}_${Math.floor(i / cols) * H}`
   ).join("|");
   const scaled = Array.from({ length: n }, (_, i) => `[${i}:v]scale=${W}:${H}[s${i}];`).join("");
   const stack = Array.from({ length: n }, (_, i) => `[s${i}]`).join("");
@@ -93,8 +109,15 @@ export async function writeSheet(
   );
   const names = shots.map(
     (s, i) =>
-      `${i + 1} (row ${Math.floor(i / COLS) + 1}, column ${(i % COLS) + 1}): ${clock(s.t)} ${s.label}`
+      `${i + 1} (row ${Math.floor(i / cols) + 1}, column ${(i % cols) + 1}): ${clock(s.t)} ${s.label}`
   );
   writeFileSync(out.replace(/\.png$/, "") + ".txt", names.join("\n") + "\n");
   return names;
+}
+
+export function printSheet(file: string, names: string[]): void {
+  for (const n of names) console.log(n);
+  console.log(
+    `sheet: ${file} (${names.length} frames; names in ${file.replace(/\.png$/, "")}.txt)`
+  );
 }

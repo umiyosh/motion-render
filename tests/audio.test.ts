@@ -320,10 +320,10 @@ describe("mix", () => {
     expect(args.join(" ")).toContain("-i /w/pop.mp3 -i /w/whoosh.mp3 -filter_complex");
     const graph = args[args.indexOf("-filter_complex") + 1]!.split(";");
     expect(graph).toContain(
-      "[2:a]atrim=0:0.6,asetpts=PTS-STARTPTS,aresample=44100,aformat=channel_layouts=stereo,volume=2.5000,afade=t=in:d=0.01,afade=t=out:st=0.4:d=0.2,adelay=1250:all=1[s0]"
+      "[2:a]atrim=0:0.6,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume=2.5000,afade=t=in:d=0.01,afade=t=out:st=0.4:d=0.2,adelay=1250:all=1[s0]"
     );
     expect(graph).toContain(
-      "[3:a]atrim=0:1.5,asetpts=PTS-STARTPTS,aresample=44100,aformat=channel_layouts=stereo,volume=0.1235,afade=t=in:d=0.01,afade=t=out:st=1.25:d=0.25,adelay=3000:all=1[s1]"
+      "[3:a]atrim=0:1.5,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume=0.1235,afade=t=in:d=0.01,afade=t=out:st=1.25:d=0.25,adelay=3000:all=1[s1]"
     );
     expect(graph.at(-1)).toBe(
       "[nar][bgm][s0][s1]amix=inputs=4:normalize=0,alimiter=limit=0.95:latency=1[out]"

@@ -34,6 +34,7 @@ interface Scene {
   sfx: Sfx[];
   section?: Section;
   stop?: true; // the music stops in the bar before this scene, so that bar is kept free of voice
+  listen?: number; // bars after this scene's narration in which only the music plays
 }
 
 // What scores the film, and which of its bars play at each bar of the film ("0-11,12-18,-1,30":
@@ -59,6 +60,7 @@ export interface Script {
   bpm?: number; // beat-synced film: scenes start on beats, sections on bar lines
   score?: ScoreCut;
   scoreLevel: number; // dB of the score's loud bars against the narration's mean level
+  listenLevel?: number; // the same, while only the music plays ("listen"); scoreLevel when left out
   motionBlur: number; // pictures averaged into each frame of the MP4 (1 = no blur)
   look?: LookName; // the finishing layer put on at export (look.ts)
   sfxCredit: boolean; // draw "SFX: 11.ai" on the first scene when the film has sound effects (player.js)
@@ -72,6 +74,7 @@ export interface TimingScene {
   speech: number;
   section?: Section;
   stop?: true;
+  listen?: [number, number]; // film seconds in which only the music plays, from bar line to bar line
 }
 
 export interface Timing {
@@ -152,6 +155,15 @@ function parseStop(stop: unknown, section: unknown, i: number): boolean {
   return true;
 }
 
+// The bars left to the music after a scene's narration. The last scene has endHold for that.
+function parseListen(listen: unknown, i: number, last: boolean): number | undefined {
+  if (listen === undefined) return undefined;
+  if (typeof listen !== "number" || !Number.isInteger(listen) || listen < 1 || listen > 16)
+    fail(`scenes[${i}].listen must be a whole number of bars between 1 and 16`);
+  if (last) fail(`scenes[${i}].listen: the last scene has no scene after it (use "endHold")`);
+  return listen;
+}
+
 function parseScenes(value: unknown, sfxVolume: number): Scene[] {
   if (!Array.isArray(value) || !value.length) fail('"scenes" must be a non-empty array');
   const seen = new Set<string>();
@@ -171,6 +183,7 @@ function parseScenes(value: unknown, sfxVolume: number): Scene[] {
       fail(`scenes[${i}].section must be one of ${SECTIONS.join(", ")}`);
     const sfx = parseSfx(sc.sfx, `scenes[${i}].sfx`, sfxVolume);
     const stop = parseStop(sc.stop, section, i);
+    const listen = parseListen(sc.listen, i, i === value.length - 1);
     return {
       id,
       narration,
@@ -178,6 +191,7 @@ function parseScenes(value: unknown, sfxVolume: number): Scene[] {
       ...(typeof name === "string" ? { name } : {}),
       ...(section ? { section } : {}),
       ...(stop ? { stop: true as const } : {}),
+      ...(listen ? { listen } : {}),
     };
   });
   // "score" warns from the second stop on; a second mark would only lay out a bar for it.
@@ -252,6 +266,8 @@ export function loadScript(work: string): Script {
     fail('"bgm" (a prompt describing the music) is required');
   const sfxVolume = num(s, "sfxVolume", 0, 1);
   const scenes = parseScenes(s.scenes, sfxVolume);
+  if (s.bpm === undefined && scenes.some((sc) => sc.listen))
+    fail('"listen" counts bars, so it needs "bpm"');
   return {
     bgm,
     scenes,
@@ -267,6 +283,7 @@ export function loadScript(work: string): Script {
     scoreLevel: num(s, "scoreLevel", -20, 12),
     motionBlur: whole(s, "motionBlur", 1, 8),
     sfxCredit: bool(s, "sfxCredit"),
+    ...(s.listenLevel === undefined ? {} : { listenLevel: num(s, "listenLevel", -20, 12) }),
     ...(s.bpm === undefined ? {} : { bpm: num(s, "bpm", 60, 200) }),
     ...(s.score === undefined ? {} : { score: parseScore(s.score) }),
     ...(s.look === undefined ? {} : { look: parseLook(s.look) }),
@@ -280,7 +297,8 @@ const up = (t: number, unit: number): number => Math.ceil(t / unit - 1e-6) * uni
 // the last scene's narration ends before the final hit, which falls on the next bar line. A scene
 // with "stop" starts a whole bar after that bar line, so the bar where the music stops holds no
 // voice whatever length the take came out at (#111: cutting the line moved the section a bar
-// earlier, and the stop with it).
+// earlier, and the stop with it). A scene with "listen" holds that many whole bars after the bar line
+// its narration ends before, and the next scene starts when they are over.
 function gridScenes(script: Script, speeches: number[], bpm: number): Timing {
   const beat = 60 / bpm,
     bar = 4 * beat;
@@ -289,7 +307,10 @@ function gridScenes(script: Script, speeches: number[], bpm: number): Timing {
   const scenes = script.scenes.map((sc, i) => {
     const need = start + script.lead + speeches[i]! + script.tail;
     const next = script.scenes[i + 1];
-    end = next ? up(need, next.section ? bar : beat) + (next.stop ? bar : 0) : up(need, bar);
+    const from = up(need, bar),
+      to = from + (sc.listen ?? 0) * bar;
+    if (!next) end = from;
+    else end = (sc.listen ? to : up(need, next.section ? bar : beat)) + (next.stop ? bar : 0);
     const row = {
       id: sc.id,
       name: sc.name ?? sc.id,
@@ -298,6 +319,7 @@ function gridScenes(script: Script, speeches: number[], bpm: number): Timing {
       speech: Math.round(speeches[i]! * 100) / 100,
       ...(sc.section ? { section: sc.section } : {}),
       ...(sc.stop ? { stop: true as const } : {}),
+      ...(sc.listen ? { listen: [r3(from), r3(to)] as [number, number] } : {}),
     };
     start = end;
     return row;
@@ -336,10 +358,11 @@ export function writeTiming(work: string, script: Script): Timing {
 
 function parseTimingScene(row: unknown): TimingScene | null {
   if (!isRecord(row)) return null;
-  const { id, name, start, dur, speech, section, stop } = row;
+  const { id, name, start, dur, speech, section, stop, listen } = row;
   if (typeof id !== "string" || typeof name !== "string") return null;
   if (typeof start !== "number" || typeof dur !== "number" || typeof speech !== "number")
     return null;
+  const [from, to]: unknown[] = Array.isArray(listen) ? listen : [];
   return {
     id,
     name,
@@ -348,6 +371,7 @@ function parseTimingScene(row: unknown): TimingScene | null {
     speech,
     ...(isSection(section) ? { section } : {}),
     ...(stop === true ? { stop } : {}),
+    ...(typeof from === "number" && typeof to === "number" ? { listen: [from, to] } : {}),
   };
 }
 
