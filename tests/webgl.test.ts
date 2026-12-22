@@ -81,6 +81,14 @@ describe("what stops a film", () => {
     );
   });
 
+  it("is said and recorded even when the very first picture is lost", () => {
+    const say = vi.fn();
+    const gpu = "ANGLE (NVIDIA, Vulkan 1.3.242 (NVIDIA GeForce RTX 3080))";
+    expect(() => webglGuard(false, say)({ lost: true, renderers: [gpu] }, "at 0s")).toThrow(/lost/);
+    expect(say).toHaveBeenCalledWith(`webgl: gpu (${gpu})`);
+    expect(webglUsed().webgl).toContain("gpu");
+  });
+
   it("is a page that draws in another way than the others", () => {
     const look = webglGuard(false, () => {});
     look(drawn(METAL), "at 1s");

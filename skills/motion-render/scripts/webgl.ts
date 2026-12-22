@@ -131,21 +131,23 @@ export function webglGuard(
 ): (state: WebglState, what: string) => void {
   const names = new Map<Renderer, string>();
   return (state, what) => {
-    if (state.lost)
-      throw new Error(
-        `the film page lost its WebGL context (${what}; ${state.renderers.filter(Boolean).join("; ") || "renderer unknown"}): its pictures can be blank or old, so do not use what this command wrote. Close other heavy programs or lower MOTION_RENDER_PAGES, then run it again`
-      );
+    // Named before anything stops the film: a failed command's log needs the renderer most.
     for (const name of state.renderers) {
       const kind = rendererOf(name);
       if (names.has(kind)) continue;
       names.set(kind, name);
       used.add(kind);
       say(`webgl: ${kind} (${name || "the renderer has no name"})`);
-      if (software && kind !== "software")
-        throw new Error(
-          `MOTION_RENDER_WEBGL=software, but the film's WebGL is drawn by ${kind} (${name})`
-        );
     }
+    if (state.lost)
+      throw new Error(
+        `the film page lost its WebGL context (${what}; ${state.renderers.filter(Boolean).join("; ") || "renderer unknown"}): its pictures can be blank or old, so do not use what this command wrote. Close other heavy programs or lower MOTION_RENDER_PAGES, then run it again`
+      );
+    const other = [...names].find(([kind]) => kind !== "software");
+    if (software && other)
+      throw new Error(
+        `MOTION_RENDER_WEBGL=software, but the film's WebGL is drawn by ${other[0]} (${other[1]})`
+      );
     const known = [...names].filter(([kind]) => kind !== "unknown");
     if (known.length > 1)
       throw new Error(
