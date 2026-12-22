@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // motion-render: テーマから作った動画（Claude Motion か html）に、ナレーションと BGM を付けて MP4 にする CLI。
-import { writeFileSync, existsSync, mkdirSync, realpathSync } from "node:fs";
+import { writeFileSync, existsSync, realpathSync } from "node:fs";
 import { removeTempDirs, tempDir } from "./temp.ts";
 import { join, resolve, basename, dirname } from "node:path";
 import { spawn } from "node:child_process";
@@ -58,7 +58,8 @@ import { prepare } from "./store.ts";
 import { errorMessage, field, readJson } from "./json.ts";
 import { stepsTable, timed, workOf } from "./steps.ts";
 import { ranOnLines, resolveSfxTimes, writeWords } from "./words.ts";
-import { mp4Picture, printSheet, writeSheet, writeStillsSheet } from "./sheet.ts";
+import { mp4Picture, printSheet, startStills, writeSheet, writeStillsSheet } from "./sheet.ts";
+import { webglUsed } from "./webgl.ts";
 
 const USAGE = `usage (one work dir per video; see SKILL.md for its layout):
   motion-render narrate <work>            Narrate every scene of <work>/script.json (Gemini TTS)
@@ -93,8 +94,8 @@ const USAGE = `usage (one work dir per video; see SKILL.md for its layout):
                                           and text too small or too faint to read. With scene files (html
                                           films; names in <filmDir>/scenes), only those are put in and checked.
   motion-render stills <filmDir> <outDir> <t1,t2,...>
-                                          Write PNG stills at the given seconds, and all of them in time
-                                          order on one <outDir>/sheet.png.
+                                          Write PNG stills at the given seconds, and the stills of this
+                                          run in time order on <outDir>/stills-sheet.png.
   motion-render preview <work> [out.png]  Before building: run check, draw the contact sheet and, for a
                                           beat-synced film, the sync report, from only the frames they
                                           read (no MP4). Default sheet: <work>/sheet.png.
@@ -111,7 +112,8 @@ env:
   MOTION_RENDER_OUT_DIR  default output directory for build
   CHROMIUM_PATH          use this Chrome/Chromium instead of the bundled one
   FFMPEG_PATH            use this ffmpeg instead of the bundled one
-  MOTION_RENDER_PAGES    browsers that draw frames at once (default: half the cores, at most 8)`;
+  MOTION_RENDER_PAGES    browsers that draw frames at once (default: half the cores, at most 8)
+  MOTION_RENDER_WEBGL    software: draw WebGL on the CPU (default: the GPU on a Mac)`;
 
 function die(msg: string, code = 1): never {
   console.error(`motion-render: ${msg}`);
@@ -167,29 +169,22 @@ function stillFinish(filmDir: string): ((png: Buffer, t: number) => Buffer) | nu
 }
 
 async function stills(filmDir: string, outDir: string, list: string): Promise<void> {
-  const times = list
-    .split(",")
-    .map(Number)
-    .sort((a, b) => a - b);
-  if (times.some((t) => !Number.isFinite(t))) throw new Error(`times must be numbers: ${list}`);
-  mkdirSync(outDir, { recursive: true });
-  const files = times.map((t) => join(outDir, `t_${t.toFixed(2)}.png`));
+  const shots = startStills(outDir, list);
   const finish = stillFinish(filmDir);
   const film = await openFilm(filmDir, { pages: capturePages() });
   try {
     await Promise.all(
-      times.map(async (t, i) => {
+      shots.map(async ({ t, file }) => {
         const png = await film.frame(t);
-        writeFileSync(files[i]!, finish ? finish(png, t) : png);
+        writeFileSync(file, finish ? finish(png, t) : png);
       })
     );
     for (const w of await film.warnings()) console.error("runner", w);
   } finally {
     await film.close();
   }
-  console.log(`done: ${times.length} stills in ${outDir}`);
-  const sheet = join(outDir, "sheet.png");
-  if (times.length > 1) printSheet(sheet, writeStillsSheet(files, times, sheet));
+  console.log(`done: ${shots.length} stills in ${outDir}`);
+  writeStillsSheet(outDir, shots);
   // The layout check samples the whole film (2 min for a 111 s three.js film) and gates nothing here:
   // check and build run it. stills only says whether the film as it is now has passed it.
   const since = passedUnchanged(filmDir);
@@ -545,12 +540,16 @@ async function main(): Promise<void> {
     die(`unknown command or wrong arguments\n\n${USAGE}`, 2);
   const target = cmd === "prepare" ? rest[1] : rest[0];
   const work = LOGGED.has(cmd) && target ? workOf(target) : null;
-  return timed(work, cmd, () =>
-    command.run(rest, {
-      fps: Number(values.fps),
-      again: values.again === true,
-      fresh: values.new === true,
-    })
+  return timed(
+    work,
+    cmd,
+    () =>
+      command.run(rest, {
+        fps: Number(values.fps),
+        again: values.again === true,
+        fresh: values.new === true,
+      }),
+    webglUsed
   );
 }
 

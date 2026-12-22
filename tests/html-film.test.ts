@@ -270,7 +270,7 @@ describe("html film", () => {
     );
     // stills draws a film that has not passed the check, and points to check instead of running it.
     const unchecked = run("stills", join(work, "film"), join(work, "stills"), "0.5");
-    expect(unchecked).toContain("done: 1 stills");
+    expect(unchecked).toMatch(/done: 1 stills[^]*stills-sheet\.png \(1 frames/); // a sheet of this run
     expect(unchecked).toContain('layout: not checked by stills; run "motion-render check');
     writeFileSync(join(work, "film", "index.html"), page(false));
     expect(run("check", join(work, "film"))).toContain("layout ok");
@@ -278,8 +278,8 @@ describe("html film", () => {
     expect(stills).toContain("1 (row 1, column 1): 0:00.50"); // in time order, however asked for
     expect(stills).toMatch(/layout ok: unchanged since \d\d:\d\d:\d\d/);
     expect(readdirSync(join(work, "stills2")).sort()).toEqual([
-      "sheet.png",
-      "sheet.txt",
+      "stills-sheet.png",
+      "stills-sheet.txt",
       "t_0.50.png",
       "t_1.50.png",
     ]);

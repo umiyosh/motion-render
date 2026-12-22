@@ -69,8 +69,8 @@ describe("motion-render command", () => {
       "done: 2 stills"
     );
     expect(readdirSync(join(work, "stills")).sort()).toEqual([
-      "sheet.png",
-      "sheet.txt",
+      "stills-sheet.png",
+      "stills-sheet.txt",
       "t_0.50.png",
       "t_2.00.png",
     ]);

@@ -11,6 +11,7 @@ import { errorMessage, field, isRecord, readJson } from "./json.ts";
 import { parseBoxes, sceneKeys, type LayoutBox } from "./layout.ts";
 import { limit } from "./limit.ts";
 import { filmPage } from "./scenes.ts";
+import { pageWebgl, softwareWebgl, watchWebgl, webglArgs, webglGuard } from "./webgl.ts";
 
 const require = createRequire(import.meta.url);
 const PLAYWRIGHT_CLI = join(dirname(require.resolve("playwright-core")), "cli.js");
@@ -66,14 +67,6 @@ const LAUNCH: LaunchOptions = {
     "--proxy-server=http://127.0.0.1:9",
     "--proxy-bypass-list=<-loopback>",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-    // three.js films need WebGL, which machines without a GPU (CI, headless servers) only have in
-    // software. Chromium's silent fallback to it is deprecated: opt in, so WebGL keeps working there.
-    // The page still has no network and runs inside Chromium's sandbox.
-    "--enable-unsafe-swiftshader",
-    // On a Mac, headless Chromium still draws WebGL in software unless told to use Metal: a three.js
-    // film drew about 7 frames a second that way. Metal draws it on the GPU, inside the same
-    // sandbox; Chromium falls back to software where Metal is missing.
-    ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
   ],
 };
 
@@ -213,9 +206,12 @@ function parseMeta(meta: unknown): FilmMeta {
 }
 
 async function launch(): Promise<Browser> {
-  const opts: LaunchOptions = process.env.CHROMIUM_PATH
-    ? { ...LAUNCH, executablePath: process.env.CHROMIUM_PATH }
-    : LAUNCH;
+  const path = process.env.CHROMIUM_PATH;
+  const opts: LaunchOptions = {
+    ...LAUNCH,
+    args: [...(LAUNCH.args ?? []), ...webglArgs(process.platform, softwareWebgl())],
+    ...(path ? { executablePath: path } : {}),
+  };
   try {
     return await chromium.launch(opts);
   } catch (e) {
@@ -244,6 +240,7 @@ async function openPage(browser: Browser, call: Call): Promise<Page> {
     }),
     "setup"
   );
+  await call(page.context().addInitScript(watchWebgl), "WebGL watch");
   let here: string | null = null;
   await call(
     page.context().route("**/*", (r) => {
@@ -434,6 +431,22 @@ async function htmlFilm(page: Page, file: string, call: Call): Promise<PageFilm>
   };
 }
 
+// The same film, stopped when a page's WebGL is lost or drawn unlike the other pages'. It looks after
+// every picture, and once more when the film is done (warnings): the news of a loss can come late.
+function watched(f: PageFilm, look: (what: string) => Promise<void>): PageFilm {
+  const then = async <T>(p: Promise<T>, what: string): Promise<T> => {
+    const r = await p;
+    await look(what);
+    return r;
+  };
+  return {
+    meta: f.meta,
+    frame: (t, still) => then(f.frame(t, still), `at ${sec(t)}s`),
+    inspect: (t) => then(f.inspect(t), `at ${sec(t)}s`),
+    warnings: () => then(f.warnings(), "at the end"),
+  };
+}
+
 // Runs each call on a free page, waiting for one when all are busy. A page seeks before it draws,
 // so it must not take a second call before the first is done.
 function onFreePage(films: PageFilm[]) {
@@ -477,8 +490,13 @@ export async function openFilm(dir: string, opts: FilmOptions = {}): Promise<Fil
       );
     warned = true;
   };
-  const open = (page: Page) =>
-    entry ? htmlFilm(page, entry.file, call) : motionFilm(page, dir, call, lost);
+  const guard = webglGuard(softwareWebgl());
+  const open = async (page: Page) => {
+    const film = entry
+      ? await htmlFilm(page, entry.file, call)
+      : await motionFilm(page, dir, call, lost);
+    return watched(film, async (what) => guard(await pageWebgl(page, call), what));
+  };
   try {
     // The first launch may download Chromium, so the others wait for it.
     browsers.push(await launch());

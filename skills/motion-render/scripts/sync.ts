@@ -96,7 +96,8 @@ export interface SyncResult {
   problems: string[];
 }
 
-function narration(timing: Timing, script: Pick<Script, "lead">, bar: number): SyncResult {
+// Voice and pauses, from the timing alone.
+export function narration(timing: Timing, script: Pick<Script, "lead">, bar: number): SyncResult {
   const spans = timing.scenes.map(
     (s) => [s.start + script.lead, s.start + script.lead + s.speech] as const
   );
