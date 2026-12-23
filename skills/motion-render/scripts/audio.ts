@@ -12,6 +12,8 @@ import type { Script } from "./work.ts";
 
 // Lyria is served on v1beta only.
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
+// The film's sound, and the score made for it: the rate Lyria 4 writes.
+export const RATE = 48_000;
 export const TIMEOUT_MS = 90_000; // a TTS request once hung for 15 minutes without this
 
 // How a Gemini call is waited on. Speech is cheap and quick, so a request that fails is asked again. A
@@ -48,7 +50,30 @@ export interface MixTiming {
   scenes: { id: string; start: number }[];
   total: number;
   sfx?: SfxTrack[];
-  score?: { file: string; gain: number };
+  score?: Score;
+}
+
+// The rendered score, its gain, and where it is turned up while nobody speaks: from `gain` at `up[0]`
+// by `db` at `up[1]`, held, and back from `down[0]` to `down[1]`.
+export interface Lift {
+  db: number;
+  up: [number, number];
+  down: [number, number];
+}
+export interface Score {
+  file: string;
+  gain: number;
+  lifts?: Lift[];
+}
+
+// The volume filter of the score. The gain moves in equal steps of dB, set anew every 256 samples
+// (5 ms) so a rise is not heard as steps.
+export function scoreVolume({ gain, lifts = [] }: Score): string {
+  if (!lifts.length) return `volume=${gain.toFixed(4)}`;
+  const way = ([a, b]: [number, number]) =>
+    `clip((t-${a.toFixed(3)})/${(b - a).toFixed(3)}\\,0\\,1)`;
+  const dbs = lifts.map((l) => `${l.db.toFixed(2)}*(${way(l.up)}-${way(l.down)})`).join("+");
+  return `asetnsamples=256,volume=${gain.toFixed(4)}*pow(10\\,(${dbs})/20):eval=frame`;
 }
 
 // ffmpeg-static downloads its binary in a postinstall script, which Claude Code's plugin dependency
@@ -390,7 +415,7 @@ const round = (n: number): number => Math.round(n * 1000) / 1000;
 export function sfxChain(input: number, t: SfxTrack, label: string): string {
   const fade = Math.min(0.25, t.duration / 3);
   return [
-    `[${input}:a]atrim=0:${t.duration},asetpts=PTS-STARTPTS,aresample=44100`,
+    `[${input}:a]atrim=0:${t.duration},asetpts=PTS-STARTPTS,aresample=${RATE}`,
     "aformat=channel_layouts=stereo",
     `volume=${t.gain.toFixed(4)}`,
     "afade=t=in:d=0.01",
@@ -459,7 +484,7 @@ async function bgmInput(
       inputs: ["-i", timing.score.file],
       chains: [],
       label: `${first}:a`,
-      shape: `volume=${timing.score.gain.toFixed(4)},afade=t=out:st=${fade}:d=0.5`,
+      shape: `${scoreVolume(timing.score)},afade=t=out:st=${fade}:d=0.5`,
     };
   }
   const file = bgmFile(work);
@@ -495,9 +520,9 @@ export async function mix(
   });
   const graph = [
     ...chains,
-    `${labels.join("")}amix=inputs=${labels.length}:normalize=0,aresample=44100,pan=stereo|c0=c0|c1=c0,apad=whole_dur=${total}[nar]`, // full level on both sides (an automatic upmix drops mono speech by 3 dB)
+    `${labels.join("")}amix=inputs=${labels.length}:normalize=0,aresample=${RATE},pan=stereo|c0=c0|c1=c0,apad=whole_dur=${total}[nar]`, // full level on both sides (an automatic upmix drops mono speech by 3 dB)
     ...loop.chains,
-    `[${loop.label}]atrim=0:${total},asetpts=PTS-STARTPTS,aresample=44100,aformat=channel_layouts=stereo,${loop.shape}[bgm]`,
+    `[${loop.label}]atrim=0:${total},asetpts=PTS-STARTPTS,aresample=${RATE},aformat=channel_layouts=stereo,${loop.shape}[bgm]`,
     ...fx.map((f) => f.chain),
     // latency=1: the limiter looks ahead by its attack (5 ms) and delays the sound by as much unless
     // told to make up for it; the MP4's own sound showed every part 5.0 ms late (#58)

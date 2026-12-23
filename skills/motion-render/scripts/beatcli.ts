@@ -3,6 +3,7 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { tempDir } from "./temp.ts";
 import { join, resolve } from "node:path";
+import type { Lift, Score } from "./audio.ts";
 import { bgmTakes } from "./music.ts";
 import { clock, loadScript, loadTiming, type Script, type Timing } from "./work.ts";
 import {
@@ -40,6 +41,11 @@ export function timingTable(t: Timing): string {
     lines.push(
       `${s.id.padEnd(12)} ${clock(s.start).padStart(8)}  ${where(s.start).padEnd(16)}  ${s.section ?? ""}`
     );
+  for (const s of t.scenes)
+    if (s.listen)
+      lines.push(
+        `${s.id}: only the music plays ${clock(s.listen[0])}-${clock(s.listen[1])}, from ${where(s.listen[0])}`
+      );
   if (t.end !== undefined)
     lines.push(`${"final hit".padEnd(12)} ${clock(t.end).padStart(8)}  ${where(t.end)}`);
   lines.push(
@@ -326,12 +332,24 @@ export function checkHits(work: string, script: Script): void {
   if (script.bpm || loadTiming(work).bpm) scoredLoud(work, script);
 }
 
+// Where the score is turned up because only it plays ("listen"): from the end of the voice to the bar
+// line the passage starts on, and back down after it, before the next line is spoken.
+export function listenLifts(
+  script: Pick<Script, "lead" | "scoreLevel" | "listenLevel">,
+  timing: Timing
+): Lift[] {
+  const db = (script.listenLevel ?? script.scoreLevel) - script.scoreLevel;
+  if (!db) return [];
+  return timing.scenes.flatMap((s) => {
+    if (!s.listen) return [];
+    const [from, to] = s.listen;
+    const up = Math.min(s.start + script.lead + s.speech, from - 0.1);
+    return [{ db, up: [up, from], down: [to, to + Math.max(script.lead, 0.2)] }];
+  });
+}
+
 // The rendered score for the mix, at the level script.scoreLevel asks for against the narration.
-export function scoreInput(
-  work: string,
-  script: Script,
-  narration: number
-): { file: string; gain: number } {
+export function scoreInput(work: string, script: Script, narration: number): Score {
   const loud = scoredLoud(work, script);
   return {
     file: join(work, "audio", "score.wav"),

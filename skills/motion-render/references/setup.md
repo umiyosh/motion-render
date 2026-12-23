@@ -40,6 +40,24 @@ Chromium の起動時の設定（Chromium 自身の sandbox）を変えても直
 `motion-render` は単体で実行する。`| grep`・`&&`・`FOO=1 motion-render` のように前後に何か付けると、
 ハーネスによっては、sandbox の外で動かす設定が効かない。
 
+### 立体（WebGL）の描き方
+
+three.js などの WebGL は、Mac では GPU（Metal）で、GPU の無い環境では CPU（SwiftShader というソフトウェア描画）で描く。WebGL を使わない映像には関係しない。
+どちらで描いたかは、コマンドの `webgl: metal (…)`・`webgl: software (…)` の行と、`<work>/steps.jsonl` のそのコマンドの行の `webgl` に残る。
+次のどれかになると、絵が欠けたり途中で質感が変わったりするので、コマンドは失敗で終わる。書かれた静止画や MP4 は使わない。
+
+| 出力                                            | 意味と対処                                                                                                          |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `the film page lost its WebGL context`          | GPU の処理が落ちたか、メモリが足りない。ほかの重い処理を閉じるか `MOTION_RENDER_PAGES` を減らして、もう一度実行する |
+| `the film's pages draw WebGL in different ways` | 一部のページだけ別の方式で描いた。もう一度実行する。続くなら、下のとおり全部を CPU で描く                           |
+
+環境変数 `MOTION_RENDER_WEBGL=software` で、すべてのページを CPU で描く。遅い（Mac で測った立体の映像では、GPU の約 10 分の 1 の速さ）が、GPU の調子に左右されない。
+コマンドの前に付けると sandbox の設定が効かなくなることがあるので、API キーと同じ所に設定する。1 本の動画の途中で切り替えない。
+
+**安全性**: ソフトウェア描画は、ページが渡した描画プログラムを Chromium の GPU プロセスの中で機械語に変換して動かす。そのため Chromium は、信頼できないページでの自動の切り替えをやめる方向にあり、
+使うには `--enable-unsafe-swiftshader` を明示する必要がある。motion-render はこの指定を付けるが、開くのは自分で作った映像のページだけで、通信を切り、Chromium の sandbox も有効のままにする。
+出所の分からない映像のフォルダを `stills`・`check`・`build` に渡さない。
+
 ## ハーネス別の設定
 
 ### Claude Code

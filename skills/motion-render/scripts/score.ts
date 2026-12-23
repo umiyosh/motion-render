@@ -13,7 +13,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { decodeMono, decodeStereo, db, percentile, RATE, SR } from "./signal.ts";
+import { RATE } from "./audio.ts";
+import { decodeMono, decodeStereo, db, percentile, SR } from "./signal.ts";
 import { measureTempo } from "./tempo.ts";
 import { detectHits, pattern, type Hit } from "./hits.ts";
 import { clock, type ScoreCut, type Script, type Timing } from "./work.ts";

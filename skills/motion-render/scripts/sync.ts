@@ -96,15 +96,22 @@ export interface SyncResult {
   problems: string[];
 }
 
-function narration(timing: Timing, script: Pick<Script, "lead">, bar: number): SyncResult {
+// Voice and pauses, from the timing alone.
+export function narration(timing: Timing, script: Pick<Script, "lead">, bar: number): SyncResult {
   const spans = timing.scenes.map(
     (s) => [s.start + script.lead, s.start + script.lead + s.speech] as const
   );
   const voiced = spans.reduce((a, [x, y]) => a + y - x, 0);
-  const share = voiced / (spans.at(-1)![1] - spans[0]![0]);
+  // Bars left to the music on purpose ("listen") are no pause.
+  const alone = (i: number) => {
+    const [from, to] = timing.scenes[i]!.listen ?? [0, 0];
+    return to - from;
+  };
+  const listening = timing.scenes.reduce((a, _, i) => a + alone(i), 0);
+  const share = voiced / (spans.at(-1)![1] - spans[0]![0] - listening);
   const gaps = spans
     .slice(1)
-    .map(([a], i) => ({ gap: a - spans[i]![1], at: timing.scenes[i + 1]!.id }));
+    .map(([a], i) => ({ gap: a - spans[i]![1] - alone(i), at: timing.scenes[i + 1]!.id }));
   const worst = gaps.reduce((a, g) => (g.gap > a.gap ? g : a), { gap: 0, at: "" });
   const limit = Math.max(2, bar + 0.8); // a scene can wait up to a bar for its section to start
   const line = `narration: voice ${(share * 100).toFixed(0)}% of the time, longest pause ${worst.gap.toFixed(2)} s (before ${worst.at || "-"})`;

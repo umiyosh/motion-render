@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // motion-render: テーマから作った動画（Claude Motion か html）に、ナレーションと BGM を付けて MP4 にする CLI。
-import { writeFileSync, existsSync, mkdirSync, realpathSync } from "node:fs";
+import { writeFileSync, existsSync, realpathSync } from "node:fs";
 import { removeTempDirs, tempDir } from "./temp.ts";
 import { join, resolve, basename, dirname } from "node:path";
 import { spawn } from "node:child_process";
@@ -43,6 +43,7 @@ import {
 } from "./work.ts";
 import {
   checkHits,
+  listenLifts,
   runBeatBgm,
   runScore,
   runSync,
@@ -57,7 +58,8 @@ import { prepare } from "./store.ts";
 import { errorMessage, field, readJson } from "./json.ts";
 import { stepsTable, timed, workOf } from "./steps.ts";
 import { ranOnLines, resolveSfxTimes, writeWords } from "./words.ts";
-import { mp4Picture, writeSheet } from "./sheet.ts";
+import { mp4Picture, printSheet, startStills, writeSheet, writeStillsSheet } from "./sheet.ts";
+import { webglUsed } from "./webgl.ts";
 
 const USAGE = `usage (one work dir per video; see SKILL.md for its layout):
   motion-render narrate <work>            Narrate every scene of <work>/script.json (Gemini TTS)
@@ -92,7 +94,8 @@ const USAGE = `usage (one work dir per video; see SKILL.md for its layout):
                                           and text too small or too faint to read. With scene files (html
                                           films; names in <filmDir>/scenes), only those are put in and checked.
   motion-render stills <filmDir> <outDir> <t1,t2,...>
-                                          Write PNG stills at the given seconds (and run check).
+                                          Write PNG stills at the given seconds, and the stills of this
+                                          run in time order on <outDir>/stills-sheet.png.
   motion-render preview <work> [out.png]  Before building: run check, draw the contact sheet and, for a
                                           beat-synced film, the sync report, from only the frames they
                                           read (no MP4). Default sheet: <work>/sheet.png.
@@ -109,7 +112,8 @@ env:
   MOTION_RENDER_OUT_DIR  default output directory for build
   CHROMIUM_PATH          use this Chrome/Chromium instead of the bundled one
   FFMPEG_PATH            use this ffmpeg instead of the bundled one
-  MOTION_RENDER_PAGES    browsers that draw frames at once (default: half the cores, at most 8)`;
+  MOTION_RENDER_PAGES    browsers that draw frames at once (default: half the cores, at most 8)
+  MOTION_RENDER_WEBGL    software: draw WebGL on the CPU (default: the GPU on a Mac)`;
 
 function die(msg: string, code = 1): never {
   console.error(`motion-render: ${msg}`);
@@ -165,22 +169,30 @@ function stillFinish(filmDir: string): ((png: Buffer, t: number) => Buffer) | nu
 }
 
 async function stills(filmDir: string, outDir: string, list: string): Promise<void> {
-  const times = list.split(",").map(Number);
-  if (times.some((t) => !Number.isFinite(t))) throw new Error(`times must be numbers: ${list}`);
-  mkdirSync(outDir, { recursive: true });
+  const shots = startStills(outDir, list);
   const finish = stillFinish(filmDir);
   const film = await openFilm(filmDir, { pages: capturePages() });
   try {
-    for (const t of times) {
-      const png = await film.frame(t);
-      writeFileSync(join(outDir, `t_${t.toFixed(2)}.png`), finish ? finish(png, t) : png);
-    }
-    await reportLayout(film, filmDir);
+    await Promise.all(
+      shots.map(async ({ t, file }) => {
+        const png = await film.frame(t);
+        writeFileSync(file, finish ? finish(png, t) : png);
+      })
+    );
     for (const w of await film.warnings()) console.error("runner", w);
   } finally {
     await film.close();
   }
-  console.log(`done: ${times.length} stills in ${outDir}`);
+  console.log(`done: ${shots.length} stills in ${outDir}`);
+  writeStillsSheet(outDir, shots);
+  // The layout check samples the whole film (2 min for a 111 s three.js film) and gates nothing here:
+  // check and build run it. stills only says whether the film as it is now has passed it.
+  const since = passedUnchanged(filmDir);
+  console.log(
+    since
+      ? `layout ok: unchanged since ${since}`
+      : `layout: not checked by stills; run "motion-render check ${filmDir}"`
+  );
 }
 
 async function check(filmDir: string, scenes: string[]): Promise<void> {
@@ -353,7 +365,9 @@ async function build(work: string, out: string, fpsArg: number): Promise<void> {
     const timedSfx = resolveSfxTimes(work, script, timing);
     const sfx = placeSfx(timedSfx, film.meta.parts, warn).map((c) => sfxTrack(work, c, narration));
     const audio = join(work, "audio", "mix.m4a");
-    const score = script.bpm ? scoreInput(work, script, narration) : undefined;
+    const score = script.bpm
+      ? { ...scoreInput(work, script, narration), lifts: listenLifts(script, timing) }
+      : undefined;
     await mix(
       work,
       script,
@@ -408,13 +422,6 @@ function runBuild([a, b]: string[], { fps }: Options): Promise<void> {
     b ?? join(process.env.MOTION_RENDER_OUT_DIR || process.cwd(), `${basename(work)}.mp4`)
   );
   return readingScore(work, "build", () => build(work, out, fps));
-}
-
-function printSheet(file: string, names: string[]): void {
-  for (const n of names) console.log(n);
-  console.log(
-    `sheet: ${file} (${names.length} frames; names in ${file.replace(/\.png$/, "")}.txt)`
-  );
 }
 
 async function runSheet(work: string, mp4: string, out?: string): Promise<void> {
@@ -533,12 +540,16 @@ async function main(): Promise<void> {
     die(`unknown command or wrong arguments\n\n${USAGE}`, 2);
   const target = cmd === "prepare" ? rest[1] : rest[0];
   const work = LOGGED.has(cmd) && target ? workOf(target) : null;
-  return timed(work, cmd, () =>
-    command.run(rest, {
-      fps: Number(values.fps),
-      again: values.again === true,
-      fresh: values.new === true,
-    })
+  return timed(
+    work,
+    cmd,
+    () =>
+      command.run(rest, {
+        fps: Number(values.fps),
+        again: values.again === true,
+        fresh: values.new === true,
+      }),
+    webglUsed
   );
 }
 

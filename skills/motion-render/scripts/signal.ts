@@ -1,10 +1,9 @@
 // Audio as numbers for the beat analysis: decoding with ffmpeg, band filters and 1 ms envelopes.
-import { ffmpegSync } from "./audio.ts";
+import { ffmpegSync, RATE } from "./audio.ts";
 
 export const SR = 24000; // analysis rate
 const HOP = 24; // samples per envelope frame
 export const FPS = SR / HOP; // envelope frames per second: one per millisecond
-export const RATE = 44100; // rate of the rendered score
 
 // ffmpeg's input for a local file. An .mp3 or .wav is read as that format: ffmpeg would otherwise
 // go by its contents, and a playlist named like a song (a user's music in audio/choices) could

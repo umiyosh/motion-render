@@ -1,6 +1,6 @@
 // The score of a beat-synced film, on a synthetic drum track whose every hit is known: tempo and
 // downbeat, the hits, the take's bar table, and the chosen bars rendered onto the film's bars.
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decodeMono } from "../skills/motion-render/scripts/signal.ts";
@@ -34,6 +34,10 @@ function takeDir(bpm = BPM): string {
   writeWav(drumTrack(bpm, START, PLAN), join(work, "audio", "bgm", "take1.wav"));
   return work;
 }
+
+// The tests measure synchronously, so the file would run as one block that keeps Node from its own
+// messages to the runner: let them through before each test.
+beforeEach(() => new Promise<void>((r) => setImmediate(r)));
 
 describe("tempo and hits", () => {
   const work = takeDir();

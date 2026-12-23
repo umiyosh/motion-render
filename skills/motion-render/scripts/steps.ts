@@ -26,11 +26,12 @@ export function workOf(path: string): string | null {
   return null;
 }
 
-// Runs a command and logs its span, whether it succeeds or fails.
+// Runs a command and logs its span, whether it succeeds or fails, with what `more` adds at its end.
 export async function timed<T>(
   work: string | null,
   cmd: string,
-  run: () => Promise<T> | T
+  run: () => Promise<T> | T,
+  more: () => object = () => ({})
 ): Promise<T> {
   const start = Date.now();
   let ok = false;
@@ -41,7 +42,7 @@ export async function timed<T>(
   } finally {
     if (work) {
       const step: Step = { cmd, start, end: Date.now(), ok };
-      appendFileSync(join(work, FILE), JSON.stringify(step) + "\n");
+      appendFileSync(join(work, FILE), JSON.stringify({ ...step, ...more() }) + "\n");
     }
   }
 }

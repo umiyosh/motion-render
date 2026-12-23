@@ -369,7 +369,10 @@ function takeResponse(): Response {
 }
 
 describe("takes, scoring, mixing and measuring a beat-synced work", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Making and measuring takes is synchronous, so these tests would run as one block that keeps
+    // Node from its own messages to the runner: let them through before each test.
+    await new Promise<void>((r) => setImmediate(r));
     vi.stubEnv("GEMINI_API_KEY", "test-key");
     vi.stubGlobal(
       "fetch",
